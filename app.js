@@ -1024,6 +1024,24 @@ function posApp() {
             setTimeout(() => { lucide.createIcons(); }, 10);
         },
 
+        closeEditProduct() { this.showEditProductModal = false; },
+
+        async submitEditProduct() {
+            if (!this.editProductData.name || !this.editProductData.categoryId || !this.editProductData.supplierId || !this.editProductData.sellPrice) return alert('Lengkapi data wajib (*)');
+            this.isProcessing = true;
+            try {
+                const res = await fetch(`${SERVER_URL}/api/products/${this.editProductData.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.editProductData) });
+                const result = await res.json();
+                if (result.success) { 
+                    alert('✅ Data produk berhasil diperbarui!'); 
+                    this.closeEditProduct(); 
+                    this.fetchCatalog(); 
+                } else { alert('❌ Gagal mengupdate data di database.'); }
+            } catch (e) {
+                alert('Terjadi kesalahan sistem/server: ' + e.message + '\n\n(Kemungkinan Vercel sedang proses update, mohon tunggu 1-2 menit lalu coba lagi).');
+            } finally { this.isProcessing = false; }
+        },
+        
         get totalProductTypes() { return this.products.filter(p => p.type === 'product').length; },
         get totalPhysicalStock() { return this.products.filter(p => p.type === 'product').reduce((sum, p) => sum + (p.stock > 0 ? p.stock : 0), 0); },
         get totalStockValue() { return this.products.filter(p => p.type === 'product').reduce((sum, p) => sum + (p.price * (p.stock > 0 ? p.stock : 0)), 0); },
