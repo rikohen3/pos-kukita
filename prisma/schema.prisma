@@ -110,6 +110,7 @@ model Cashier {
   id   Int    @id @default(autoincrement())
   name String
   pin  String @unique
+  role String @default("kasir") // "kasir" atau "supervisor"
 }
 
 // ==========================================
@@ -156,4 +157,15 @@ model AuditLog {
   description String   // Rincian apa yang dihapus
   cashierName String   // Nama kasir yang menghapus
   createdAt   DateTime @default(now()) // Waktu kejadian
+}
+
+// ==========================================
+// SALDO AWAL LACI ONLINE (SINKRON ANTAR PERANGKAT)
+// ==========================================
+model CashDrawer {
+  id        Int      @id @default(autoincrement())
+  date      String   @unique // Format: YYYY-MM-DD
+  amount    Int      @default(0)
+  updatedBy String?
+  updatedAt DateTime @updatedAt
 }

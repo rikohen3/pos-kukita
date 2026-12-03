@@ -2,12 +2,56 @@ const SERVER_URL = 'https://pos-kukita.vercel.app';
 
 function posApp() {
     return {
-        activeCashier: null, loginPin: '', cashiersList: [], newCashierName: '', newCashierPin: '',
+        activeCashier: null, activeRole: null, loginPin: '', cashiersList: [], newCashierName: '', newCashierPin: '', newCashierRole: 'kasir',
         currentTab: 'pos', categories: ['Semua'], selectedCategory: 'Semua', searchQuery: '', masterSearchQuery: '', cart: [], products: [], 
         showMobileCart: false, showPaymentModal: false, paymentStep: 'input', paymentMethod: 'Tunai', 
         cashReceived: '', mixCash: '', isProcessing: false, isLoading: true, lastTx: null, isCustomPackage: false, 
         currentTime: new Date().toLocaleString('id-ID'),
         
+        get isAdmin() { return this.activeRole === 'admin'; },
+        get isSupervisorOrAdmin() { return this.activeRole === 'admin' || this.activeRole === 'supervisor'; },
+        get activeRoleLabel() { return this.activeRole === 'admin' ? 'Pemilik' : (this.activeRole === 'supervisor' ? 'Supervisor' : 'Kasir'); },
+
+        getDateKey(dateObj) {
+            const d = dateObj || new Date();
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        },
+
+        formatDuplicateInfo(existing) {
+            if (!existing) return '';
+            const waktu = existing.createdAt ? new Date(existing.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+            let desc = existing.description || '';
+            if (existing.category === 'Pembelian Stok / Restock') {
+                try {
+                    const p = JSON.parse(desc);
+                    desc = `Nota ${p.inv || ''} - Vendor ${p.sup || ''} (${p.rin || ''})`;
+                } catch (_) {}
+            }
+            return `• Jam: ${waktu}\n• Kategori: ${existing.category}\n• Rincian: ${desc}\n• Nominal: ${this.formatRupiah(existing.amount || 0)}`;
+        },
+
+        async verifyRolePin(promptText, allowSupervisor = true) {
+            const sandi = prompt(promptText);
+            if (!sandi) return { ok: false, cancelled: true };
+            try {
+                const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ pin: sandi, allowSupervisor })
+                });
+                const data = await resPin.json();
+                if (!data.success) {
+                    alert(allowSupervisor ? '❌ Akses ditolak! Masukkan PIN Supervisor atau Pemilik yang benar.' : '❌ Akses ditolak! Khusus PIN Pemilik/Admin.');
+                    return { ok: false };
+                }
+                const actorName = data.name === this.activeCashier ? data.name : `${data.name} (di akun ${this.activeCashier})`;
+                return { ok: true, role: data.role, name: data.name, actor: actorName };
+            } catch (e) {
+                alert('Gagal memverifikasi PIN ke server.');
+                return { ok: false };
+            }
+        },
+
         cleanNotes(s) { return s ? s.replace(/\[RTR:.*?\]/g, '').trim() : ''; },
 
         isPaket(items) { 
@@ -15,8 +59,8 @@ function posApp() {
             return items.some(i => i.price % 100 !== 0); 
         },
         
-        expCat: 'Pembayaran Vendor (Kue / Stok)', expDesc: '', expAmount: '', expMethod: 'Tunai',
-        reportData: { revenue: 0, revenueCash: 0, revenueQris: 0, piutang: 0, grossProfit: 0, expenses: 0, expCash: 0, expTransfer: 0, transactions: 0, netProfit: 0, salesHistory: [], stockHistory: [], vendorHistory: [] }, 
+        expCat: 'Transportasi / Ongkir', expDesc: '', expAmount: '', expMethod: 'Tunai',
+        reportData: { revenue: 0, revenueCash: 0, revenueQris: 0, piutang: 0, grossProfit: 0, opex: 0, netBusinessProfit: 0, expenses: 0, expCash: 0, expTransfer: 0, transactions: 0, netProfit: 0, salesHistory: [], stockHistory: [], vendorHistory: [], expenseHistory: [] }, 
         customerName: '', itemReports: [], reportPeriod: 'today', startDate: '', endDate: '', reportSubTab: 'ringkasan',
         oldPin: '', newPin: '', isPrintingReceipt: false, isPrintingCatalog: false,
         showAddProductModal: false, showEditProductModal: false, options: { categories: [], suppliers: [] }, 
@@ -42,6 +86,7 @@ function posApp() {
         },
 
         async fetchAuditLogs() {
+            if (!this.isAdmin) return;
             try {
                 const res = await fetch(`${SERVER_URL}/api/audit-logs`);
                 const result = await res.json();
@@ -95,6 +140,7 @@ function posApp() {
         },
         
         async resetStockAge(id, name) {
+            if (!this.isSupervisorOrAdmin) return alert('❌ Khusus Supervisor atau Pemilik.');
             if(!confirm(`Perbarui umur kue ${name}?\n\nTanggal masuk kue ini akan di-reset menjadi hari ini sehingga peringatan kadaluarsa hilang.`)) return;
             try {
                 const res = await fetch(`${SERVER_URL}/api/products/${id}/reset-age`, { method: 'PUT' });
@@ -115,29 +161,36 @@ function posApp() {
         },
 
         async editSaldoAwal() {
-            const sandi = prompt("🔒 SET SALDO AWAL\nMasukkan PIN Admin untuk mengubah modal laci:"); 
-            if (!sandi) return;
+            if (!this.isSupervisorOrAdmin) return alert('❌ Khusus Supervisor atau Pemilik.');
+            const auth = await this.verifyRolePin("🔒 SET SALDO AWAL LACI\nMasukkan PIN Supervisor atau Pemilik:", true);
+            if (!auth.ok) return;
+
+            let tglTarget = new Date();
+            if (this.currentTab === 'laporan' && this.reportPeriod === 'custom' && this.startDate) {
+                tglTarget = new Date(this.startDate);
+            }
+            const strDate = this.getDateKey(tglTarget);
+
+            const inputStr = prompt(`💰 MASUKKAN SALDO AWAL LACI (ONLINE)\nTanggal Laporan: ${strDate}\nKetik jumlah uang kas di laci pagi ini:`, this.saldoAwalLaci || 0);
+            if (inputStr === null || inputStr.trim() === "") return;
+            const nominal = parseInt(inputStr);
+            if (isNaN(nominal) || nominal < 0) return alert('Nominal tidak valid!');
+
             try {
-                const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: sandi }) });
-                if (!(await resPin.json()).success) return alert("❌ Akses ditolak! PIN Salah.");
-                
-                let tglTarget = new Date();
-                if (this.currentTab === 'laporan' && this.reportPeriod === 'custom' && this.startDate) {
-                    tglTarget = new Date(this.startDate);
+                const res = await fetch(`${SERVER_URL}/api/cash-drawer`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ date: strDate, amount: nominal, cashierName: auth.actor })
+                });
+                const result = await res.json();
+                if (result.success) {
+                    this.saldoAwalLaci = nominal;
+                    alert(`✅ Saldo Awal Laci tanggal ${strDate} tersimpan di server online & sinkron ke semua perangkat!`);
+                    this.fetchAuditLogs();
+                } else {
+                    alert('❌ Gagal menyimpan Saldo Awal Laci ke server.');
                 }
-                const strDate = tglTarget.getFullYear() + '-' + String(tglTarget.getMonth() + 1).padStart(2, '0') + '-' + String(tglTarget.getDate()).padStart(2, '0');
-                
-                const currentVal = parseInt(localStorage.getItem('saldo_laci_' + strDate)) || 0;
-                const inputStr = prompt(`💰 MASUKKAN SALDO AWAL LACI\nTanggal Laporan: ${strDate}\nKetik jumlah uang kas di laci pagi ini:`, currentVal);
-                
-                if (inputStr === null || inputStr.trim() === "") return;
-                const nominal = parseInt(inputStr);
-                if (isNaN(nominal) || nominal < 0) return alert('Nominal tidak valid!');
-                
-                this.saldoAwalLaci = nominal;
-                localStorage.setItem('saldo_laci_' + strDate, this.saldoAwalLaci);
-                alert(`✅ Saldo Awal berhasil disimpan khusus untuk tanggal ${strDate}!`);
-            } catch (e) { alert('Gagal memverifikasi PIN.'); }
+            } catch (e) { alert('Gagal terhubung ke server.'); }
         },
 
         async fetchCashiers() { 
@@ -149,25 +202,50 @@ function posApp() {
         },
         
         async login() {
-            if(!this.loginPin) return;
-            if (this.loginPin === '030388' || this.loginPin === '100515' || this.loginPin === '1919') { 
-                this.activeCashier = 'Admin Toko'; this.loginPin = ''; setTimeout(() => lucide.createIcons(), 50); 
-                await this.fetchCashiers(); await this.fetchCatalog(); return; 
-            }
-            const found = this.cashiersList.find(c => c.pin === this.loginPin);
-            if (found) { 
-                this.activeCashier = found.name; this.loginPin = ''; setTimeout(() => lucide.createIcons(), 50); return; 
-            }
+            if (!this.loginPin) return;
             try {
-                const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: this.loginPin }) });
-                if ((await resPin.json()).success) { 
-                    this.activeCashier = 'Admin Toko'; this.loginPin = ''; setTimeout(() => lucide.createIcons(), 50); return; 
+                const res = await fetch(`${SERVER_URL}/api/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ pin: this.loginPin })
+                });
+                const result = await res.json();
+                if (result.success && result.data) {
+                    this.activeCashier = result.data.name;
+                    this.activeRole = result.data.role || 'kasir';
+                    this.loginPin = '';
+                    this.currentTab = 'pos';
+                    this.reportPeriod = 'today';
+                    this.expCat = 'Transportasi / Ongkir';
+                    setTimeout(() => lucide.createIcons(), 50);
+                    if (this.isAdmin) await this.fetchCashiers();
+                    await this.fetchCatalog();
+                    return;
                 }
-            } catch(e){}
-            alert('❌ Akses Ditolak!'); this.loginPin = '';
+            } catch (e) {
+                // Fallback jika server sedang cold-start
+                const found = this.cashiersList.find(c => c.pin === this.loginPin);
+                if (found) {
+                    this.activeCashier = found.name;
+                    this.activeRole = found.role || 'kasir';
+                    this.loginPin = '';
+                    this.reportPeriod = 'today';
+                    this.expCat = 'Transportasi / Ongkir';
+                    setTimeout(() => lucide.createIcons(), 50);
+                    return;
+                }
+            }
+            alert('❌ Akses Ditolak! PIN salah.');
+            this.loginPin = '';
         },
-        
-        logout() { this.activeCashier = null; this.currentTab = 'pos'; },
+
+        logout() {
+            this.activeCashier = null;
+            this.activeRole = null;
+            this.currentTab = 'pos';
+            this.reportPeriod = 'today';
+            this.expCat = 'Transportasi / Ongkir';
+        },
         
         async fetchCatalog() {
             this.isLoading = true;
@@ -373,13 +451,13 @@ function posApp() {
         },
 
         async deleteOrder(id, name) {
-            const sandi = prompt(`🔒 HAPUS PESANAN\n\nMasukkan PIN Admin Anda untuk menghapus pesanan atas nama ${name}:`); if (!sandi) return;
-            const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: sandi }) });
-            if (!(await resPin.json()).success) return alert("❌ Akses ditolak! Password salah.");
+            if (!this.isSupervisorOrAdmin) return alert('❌ Khusus Supervisor atau Pemilik.');
+            const auth = await this.verifyRolePin(`🔒 HAPUS PESANAN\n\nMasukkan PIN Supervisor atau Pemilik untuk membatalkan pesanan atas nama ${name}:`, true);
+            if (!auth.ok) return;
             if (!confirm('Yakin ingin membatalkan dan menghapus pesanan ini dari buku?')) return;
             try {
-                const res = await fetch(`${SERVER_URL}/api/orders/${id}`, { method: 'DELETE' });
-                if ((await res.json()).success) { alert('Pesanan dibatalkan.'); this.fetchOrders(); }
+                const res = await fetch(`${SERVER_URL}/api/orders/${id}?cashier=${encodeURIComponent(auth.actor)}`, { method: 'DELETE' });
+                if ((await res.json()).success) { alert('Pesanan dibatalkan.'); this.fetchOrders(); this.fetchAuditLogs(); }
             } catch (e) {}
         },
 
@@ -492,38 +570,37 @@ function posApp() {
         },
 
         async removeRestockItem(index) {
-            if(this.isProcessing) return;
+            if (this.isProcessing) return;
             let item = this.restockCart[index];
-            
-            if(item.alreadyInStock) {
-                const sandi = prompt(`🔒 HAPUS DARI DRAFT\n\nBarang ini sudah masuk etalase pagi tadi. Masukkan PIN Admin untuk menghapusnya dari nota sekaligus menarik kembali stok ${item.name} (${item.qty} pcs):`);
-                if (!sandi) return;
-                
+
+            if (item.alreadyInStock) {
+                const auth = await this.verifyRolePin(`🔒 HAPUS DARI DRAFT\n\nBarang ini sudah masuk etalase pagi tadi. Masukkan PIN Supervisor atau Pemilik untuk menarik kembali stok ${item.name} (${item.qty} pcs):`, true);
+                if (!auth.ok) return;
+
                 this.isProcessing = true;
                 try {
-                    const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: sandi }) });
-                    if (!(await resPin.json()).success) {
+                    const res = await fetch(`${SERVER_URL}/api/products/${item.id}/stock-v2?cashier=${encodeURIComponent(auth.actor)}&reason=${encodeURIComponent('Batal item dari Draft Pagi')}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ incrementBy: -item.qty })
+                    });
+                    const result = await res.json();
+                    if (!res.ok || !result.success) {
                         this.isProcessing = false;
-                        return alert("❌ Akses ditolak! PIN Salah.");
+                        return alert('❌ Gagal menarik kembali stok di server! Cek koneksi internet lalu coba lagi.');
                     }
-                } catch(e) { this.isProcessing = false; return alert("Gagal verifikasi PIN."); }
-
-                const prod = this.products.find(p => p.id === item.id);
-                if (prod) {
-                    const newStock = prod.stock - item.qty;
-                    try {
-                        await fetch(`${SERVER_URL}/api/products/${item.id}/stock-v2`, {
-                            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ newStock: newStock >= 0 ? newStock : 0 })
-                        });
-                    } catch(e) {}
+                    alert(`✅ Barang ${item.name} batal diterima. Stok etalase telah ditarik kembali.`);
+                } catch (e) {
+                    this.isProcessing = false;
+                    return alert('❌ Koneksi gagal saat menarik stok dari server.');
+                } finally {
+                    this.isProcessing = false;
                 }
-                alert(`✅ Barang ${item.name} batal diterima. Stok etalase telah ditarik kembali.`);
-                this.isProcessing = false;
             }
-            
+
             this.restockCart.splice(index, 1);
             this.saveDraftLocally();
-            this.fetchCatalog(); 
+            this.fetchCatalog();
         },
 
         get restockTotal() { 
@@ -531,51 +608,77 @@ function posApp() {
         },
         get restockGrandTotal() { return this.restockTotal - (parseInt(this.restockDiscount) || 0) + (parseInt(this.restockTambahan) || 0); },
         
-        async submitRestock(isPrintingMalam) {
-            if(this.restockCart.length === 0) return alert('Keranjang penerimaan kosong!');
-            if(!this.restockSupplierId) return alert('Silakan pilih Supplier/Vendor terlebih dahulu!');
-            
+        async submitRestock(isPrintingMalam, forceDuplicate = false) {
+            if (this.isProcessing) return;
+            if (this.restockCart.length === 0) return alert('Keranjang penerimaan kosong!');
+            if (!this.restockSupplierId) return alert('Silakan pilih Supplier/Vendor terlebih dahulu!');
+
             const selectedSup = this.options.suppliers.find(s => s.id == this.restockSupplierId);
             this.restockSupplierName = selectedSup ? selectedSup.name : 'Vendor Tidak Diketahui';
 
-            // KONFIRMASI TANPA PIN ADMIN (Agar Kasir Bisa Akses dengan Namanya Sendiri)
-            const aksi = isPrintingMalam ? "TUTUP NOTA MALAM (Bayar & Cetak)" : "SIMPAN DRAFT PAGI (Tambah Stok)";
-            if (!confirm(`⚠️ KONFIRMASI: ${this.activeCashier}\n\nAnda akan melakukan proses: ${aksi}\n\nApakah data kue, diskon, dan retur sudah benar?`)) return;
+            if (!forceDuplicate) {
+                const aksi = isPrintingMalam ? "TUTUP NOTA MALAM (Bayar & Cetak)" : "SIMPAN DRAFT PAGI (Tambah Stok)";
+                if (!confirm(`⚠️ KONFIRMASI: ${this.activeCashier}\n\nAnda akan melakukan proses: ${aksi}\n\nApakah data kue, diskon, dan retur sudah benar?`)) return;
+            }
 
             this.isProcessing = true;
             try {
                 let hasNewItems = this.restockCart.some(item => !item.alreadyInStock);
-                
+
                 if (!isPrintingMalam) {
-                    // CEGAH BENTROK: Kasir centang "Koreksi Stok" tapi klik "Simpan Draft"
                     if (this.restockStockAddedPagi) {
                         this.isProcessing = false;
-                        return alert('❌ GAGAL MENYIMPAN!\n\nAnda mencentang "Koreksi Stok" (yang artinya stok sudah ditambah manual sebelumnya).\n\nJika ingin SISTEM MENAMBAH STOK OTOMATIS, silakan hilangkan centangnya, lalu klik lagi tombol Simpan Draft Pagi.');
+                        return alert('❌ GAGAL MENYIMPAN!\n\nAnda mencentang "Koreksi Stok" (yang artinya stok sudah ditambah manual sebelumnya).\n\nJika ingin SISTEM MENAMBAH STOK OTOMATIS, silakan hilangkan centangnya, lalu klik lagi tombol Draft Pagi.');
                     }
 
                     if (!hasNewItems) {
                         this.isProcessing = false;
-                        return alert('Semua barang di keranjang ini sudah masuk ke stok fisik. Silakan klik Tutup Nota Malam jika ingin mencetak dan membayar.');
+                        return alert('Semua barang di keranjang ini sudah masuk ke stok fisik. Silakan klik Tutup Nota jika ingin mencetak dan membayar.');
                     }
-                    
+
+                    let failedItems = [];
                     for (let item of this.restockCart) {
                         if (!item.alreadyInStock) {
-                            const prod = this.products.find(p => p.id === item.id);
-                            if (prod) {
-                                const jumlahBersih = item.qty - (item.returQty || 0);
-                                const newStock = prod.stock + jumlahBersih;
-                                await fetch(`${SERVER_URL}/api/products/${item.id}/stock-v2`, { 
-                                    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ newStock }) 
-                                });
+                            const jumlahBersih = (parseInt(item.qty) || 0) - (parseInt(item.returQty) || 0);
+                            if (jumlahBersih <= 0) {
                                 item.alreadyInStock = true;
-                                localStorage.setItem('last_restock_date_' + item.id, new Date().toISOString());
+                                continue;
+                            }
+                            try {
+                                const res = await fetch(`${SERVER_URL}/api/products/${item.id}/stock-v2?cashier=${encodeURIComponent(this.activeCashier)}`, {
+                                    method: 'PUT',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ incrementBy: jumlahBersih })
+                                });
+                                const result = await res.json();
+                                if (res.ok && result.success) {
+                                    item.alreadyInStock = true;
+                                    const prod = this.products.find(p => p.id === item.id);
+                                    if (prod && result.data) prod.stock = result.data.stock;
+                                    localStorage.setItem('last_restock_date_' + item.id, new Date().toISOString());
+                                } else {
+                                    failedItems.push(item.name);
+                                }
+                            } catch (err) {
+                                failedItems.push(item.name);
                             }
                         }
                     }
+
+                    // Simpan status terbaru ke Draft (hanya item sukses yang mendapat centang hijau)
+                    this.saveDraftLocally();
+                    await this.fetchCatalog();
+
+                    if (failedItems.length > 0) {
+                        alert(`⚠️ PERHATIAN! SEBAGIAN STOK GAGAL TERSIMPAN KE SERVER:\n\n- ${failedItems.join('\n- ')}\n\nBarang yang gagal BELUM diberi centang hijau. Pastikan internet stabil lalu klik tombol "Draft Pagi" sekali lagi (barang yang sudah centang hijau tidak akan ditambah dua kali).`);
+                        this.isProcessing = false;
+                        return;
+                    }
+
                     this.restockStockAddedPagi = true;
                     this.saveDraftLocally();
-                    alert('✅ STOK BERTAMBAH!\nBarang sudah masuk etalase aplikasi (sudah dikurangi retur). Tersimpan di Draft untuk dibayar nanti malam.');
-                    
+                    alert('✅ SEMUA STOK BERHASIL BERTAMBAH!\nBarang sudah terverifikasi masuk ke database etalase dan tersimpan di Draft untuk ditutup nanti malam.');
+
                     this.restockSupplierId = '';
                     this.restockSupplierName = '';
                     this.restockCart = [];
@@ -583,8 +686,6 @@ function posApp() {
                     this.restockTambahan = '';
                     this.restockNotes = '';
                     this.restockStockAddedPagi = false;
-                    
-                    this.fetchCatalog();
                     this.isProcessing = false;
                     return;
                 }
@@ -594,13 +695,11 @@ function posApp() {
                         this.restockCart.forEach(item => item.alreadyInStock = true);
                     }
 
-                    // Kirim stok bersih (Net) ke server agar laporan akuntansi 100% akurat
                     const payloadItems = this.restockCart.map(item => ({
                         ...item,
                         qty: item.qty - (item.returQty || 0)
                     })).filter(item => item.qty !== 0 || (item.returQty && item.returQty > 0));
 
-                    // Buat Catatan Rahasia (Secret Note) untuk menyimpan memori retur ke Server
                     let returStrings = [];
                     this.restockCart.forEach(item => {
                         if (item.returQty && item.returQty > 0) {
@@ -609,44 +708,52 @@ function posApp() {
                     });
                     let secretReturNote = returStrings.length > 0 ? ` [RTR:${returStrings.join(',')}]` : '';
 
-                    let stokAsli = {};
+                    let returMalamMap = {};
                     for (let item of this.restockCart) {
                         if (this.restockStockAddedPagi || item.alreadyInStock) {
-                            const prod = this.products.find(p => p.id === item.id);
-                            if (prod) {
-                                // TAMBAHKAN BARIS INI: Pastikan jumlah retur terbaca (jika kosong, anggap 0)
-                                let jumlahRetur = item.returQty ? parseInt(item.returQty) : 0;
-            
-                                // PERBAIKAN: Kurangi stok utuh pagi dengan jumlah retur malam
-                                stokAsli[item.id] = prod.stock - jumlahRetur; 
+                            let jumlahRetur = item.returQty ? parseInt(item.returQty) : 0;
+                            if (jumlahRetur > 0) {
+                                returMalamMap[item.id] = jumlahRetur;
                             }
                         }
                     }
 
-                    const payload = { 
-                        supplierId: this.restockSupplierId, 
-                        supplierName: this.restockSupplierName, 
-                        items: payloadItems, 
-                        discount: this.restockDiscount, 
+                    const payload = {
+                        supplierId: this.restockSupplierId,
+                        supplierName: this.restockSupplierName,
+                        items: payloadItems,
+                        discount: this.restockDiscount,
                         tambahan: this.restockTambahan,
-                        paymentMethod: this.restockMethod, 
-                        notes: (this.cleanNotes(this.restockNotes) + secretReturNote).trim(), 
-                        printNow: true, 
-                        cashierName: this.activeCashier // <-- TAMBAHAN BARU: Kirim nama kasir ke server
+                        paymentMethod: this.restockMethod,
+                        notes: (this.cleanNotes(this.restockNotes) + secretReturNote).trim(),
+                        printNow: true,
+                        cashierName: this.activeCashier,
+                        forceDuplicate
                     };
-                    
+
                     const res = await fetch(`${SERVER_URL}/api/restock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
                     const result = await res.json();
-                    
-                    if(result.success) {
-                        for (let idKue in stokAsli) {
-                            try {
-                                await fetch(`${SERVER_URL}/api/products/${idKue}/stock-v2`, { 
-                                    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ newStock: stokAsli[idKue] }) 
-                                });
-                            } catch(e) {}
+
+                    if (result.isDuplicate) {
+                        this.isProcessing = false;
+                        const detailLama = this.formatDuplicateInfo(result.existing);
+                        if (confirm(`⚠️ DETEKSI POTENSI INPUT GANDA!\n\nHari ini sudah ada catatan pengeluaran dengan nominal sama:\n${detailLama}\n\nApakah Anda YAKIN ini nota baru yang berbeda dan tetap ingin menutup nota?`)) {
+                            return await this.submitRestock(true, true);
                         }
-                        
+                        return;
+                    }
+
+                    if (result.success) {
+                        for (let idKue in returMalamMap) {
+                            try {
+                                await fetch(`${SERVER_URL}/api/products/${idKue}/stock-v2?cashier=${encodeURIComponent(this.activeCashier)}&reason=${encodeURIComponent('Retur Malam Nota Vendor')}`, {
+                                    method: 'PUT',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ incrementBy: -returMalamMap[idKue] })
+                                });
+                            } catch (e) {}
+                        }
+
                         for (let item of this.restockCart) {
                             if (!item.alreadyInStock) { localStorage.setItem('last_restock_date_' + item.id, new Date().toISOString()); }
                         }
@@ -654,9 +761,9 @@ function posApp() {
                         const savedCartForReceipt = JSON.parse(JSON.stringify(this.restockCart));
                         this.lastVendorTx = { invoice: result.data.invoice, date: new Date().toLocaleString('id-ID'), supplier: this.restockSupplierName, cart: savedCartForReceipt, total: this.restockTotal, discount: parseInt(this.restockDiscount) || 0, tambahan: parseInt(this.restockTambahan) || 0, grandTotal: result.data.grandTotal, method: this.restockMethod, notes: this.cleanNotes(this.restockNotes) };
                         alert(`✅ NOTA LUNAS DITUTUP!\nPengeluaran kas sudah tercatat otomatis.`);
-                        
+
                         localStorage.removeItem(`draft_restock_${this.restockSupplierId}`);
-                        
+
                         this.restockSupplierId = '';
                         this.restockSupplierName = '';
                         this.restockCart = [];
@@ -664,20 +771,18 @@ function posApp() {
                         this.restockTambahan = '';
                         this.restockNotes = '';
                         this.restockStockAddedPagi = false;
-                        this.updatePendingDrafts(); 
-                        
-                        // PERBAIKAN: Gunakan await agar layar selesai menghitung potongannya dulu
+                        this.updatePendingDrafts();
+
                         await this.fetchReport();
-                        await this.fetchCatalog(); 
-                        
-                        // BARU MUNCULKAN JENDELA PRINT SETELAH ANGKA LAYAR BERUBAH
+                        await this.fetchCatalog();
+
                         this.isPrintingVendor = true;
-                        setTimeout(() => { window.print(); setTimeout(() => { this.isPrintingVendor = false; }, 3000); }, 500); 
+                        setTimeout(() => { window.print(); setTimeout(() => { this.isPrintingVendor = false; }, 3000); }, 500);
                     } else {
                         alert('Gagal menyimpan!\nAlasan Server: ' + (result.message || 'Error Database Tidak Dikenal'));
                     }
                 }
-            } catch(e) { alert('Error koneksi.'); }
+            } catch (e) { alert('Error koneksi.'); }
             finally { this.isProcessing = false; }
         },
 
@@ -737,72 +842,75 @@ function posApp() {
         },
 
         async deleteVendorNota(id, detailNota) {
+            if (!this.isSupervisorOrAdmin) return alert('❌ Khusus Supervisor atau Pemilik.');
             const namaSup = detailNota.supplier || 'Vendor';
-            const sandi = prompt(`🔒 HAPUS NOTA VENDOR\nMasukkan PIN Admin untuk menghapus nota dari ${namaSup} dan mengembalikan stok:`); 
-            if (!sandi) return;
-            
-            try {
-                const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: sandi }) });
-                if (!(await resPin.json()).success) return alert("❌ Akses ditolak! PIN Salah.");
-                
-                if (!confirm(`⚠️ YAKIN HAPUS NOTA ${detailNota.invoice}?\nIni akan MENGHAPUS pengeluaran kas. Stok kue mohon dikurangi manual di Master Produk.`)) return;
+            const auth = await this.verifyRolePin(`🔒 HAPUS NOTA VENDOR\nMasukkan PIN Supervisor atau Pemilik untuk menghapus nota dari ${namaSup}:`, true);
+            if (!auth.ok) return;
 
-                // 1. MENGIRIM NAMA KASIR KE SERVER
-                const res = await fetch(`${SERVER_URL}/api/expenses/${id}?cashier=${encodeURIComponent(this.activeCashier)}`, { method: 'DELETE' });
-                
-                if ((await res.json()).success) { 
-                    alert(`✅ Nota dan Pengeluaran Kas berhasil dihapus.\n\n⚠️ PENTING: Sistem tidak mengurangi stok kue secara otomatis. Silakan kurangi stok kue secara manual di menu Master Produk jika perlu.`); 
-                    this.fetchReport(); 
-                    // 2. MEREFRESH DATA CCTV
-                    this.fetchAuditLogs(); 
+            if (!confirm(`⚠️ YAKIN HAPUS NOTA ${detailNota.invoice}?\nIni akan MENGHAPUS pengeluaran kas. Stok kue mohon dikurangi manual di Master Produk.`)) return;
+            try {
+                const res = await fetch(`${SERVER_URL}/api/expenses/${id}?cashier=${encodeURIComponent(auth.actor)}`, { method: 'DELETE' });
+                if ((await res.json()).success) {
+                    alert(`✅ Nota dan Pengeluaran Kas berhasil dihapus.\n\n⚠️ PENTING: Sistem tidak mengurangi stok kue secara otomatis. Silakan kurangi stok kue secara manual di menu Master Produk jika perlu.`);
+                    this.fetchReport();
+                    this.fetchAuditLogs();
                 } else {
                     alert('Gagal menghapus nota vendor dari server.');
                 }
-            } catch (e) {
-                alert('Gagal menghapus nota.');
-            }
+            } catch (e) { alert('Gagal menghapus nota.'); }
         },
 
         async deleteStockHistory(id) {
-            const sandi = prompt(`🔒 BATALKAN STOK MASUK\nMasukkan PIN Admin untuk menghapus riwayat dan mengurangi stok kue di etalase:`); 
-            if (!sandi) return;
-            
-            try {
-                const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: sandi }) });
-                if (!(await resPin.json()).success) return alert("❌ Akses ditolak! PIN Salah.");
-                
-                if (!confirm(`⚠️ YAKIN MEMBATALKAN STOK INI?\nStok fisik produk ini di etalase akan otomatis dikurangi/ditarik kembali.`)) return;
+            if (!this.isSupervisorOrAdmin) return alert('❌ Khusus Supervisor atau Pemilik.');
+            const auth = await this.verifyRolePin(`🔒 BATALKAN STOK MASUK\nMasukkan PIN Supervisor atau Pemilik untuk menghapus riwayat dan mengurangi stok kue di etalase:`, true);
+            if (!auth.ok) return;
 
-                // 1. TAMBAHKAN INFO KASIR DI SINI
-                const res = await fetch(`${SERVER_URL}/api/stock-history/${id}?cashier=${encodeURIComponent(this.activeCashier)}`, { method: 'DELETE' });
-                
-                if ((await res.json()).success) { 
-                    alert(`✅ Berhasil! Riwayat penerimaan barang dihapus dan stok kue telah dikurangi.`); 
-                    this.fetchReport(); 
-                    this.fetchCatalog(); 
-                    // 2. TAMBAHKAN PEMANGGIL CCTV DI SINI
-                    this.fetchAuditLogs(); 
+            if (!confirm(`⚠️ YAKIN MEMBATALKAN STOK INI?\nStok fisik produk ini di etalase akan otomatis dikurangi/ditarik kembali.`)) return;
+            try {
+                const res = await fetch(`${SERVER_URL}/api/stock-history/${id}?cashier=${encodeURIComponent(auth.actor)}`, { method: 'DELETE' });
+                if ((await res.json()).success) {
+                    alert(`✅ Berhasil! Riwayat penerimaan barang dihapus dan stok kue telah dikurangi.`);
+                    this.fetchReport();
+                    this.fetchCatalog();
+                    this.fetchAuditLogs();
                 } else {
                     alert('Gagal menghapus riwayat stok.');
                 }
-            } catch (e) {
-                alert('Error saat menghapus riwayat stok.');
-            }
+            } catch (e) { alert('Error saat menghapus riwayat stok.'); }
         },
 
         async fetchReport() {
             try {
+                // Kasir hanya diperbolehkan melihat laporan Hari Ini
+                if (!this.isSupervisorOrAdmin) {
+                    this.reportPeriod = 'today';
+                }
+
                 let queryParam = `?period=${this.reportPeriod}`;
-                if (this.reportPeriod === 'custom') { if (!this.startDate || !this.endDate) return alert('Isi Tanggal!'); queryParam += `&start=${this.startDate}&end=${this.endDate}`; }
-                const resGlobal = await fetch(`${SERVER_URL}/api/reports${queryParam}`); if((await resGlobal.clone().json()).success) this.reportData = (await resGlobal.json()).data;
-                const resItems = await fetch(`${SERVER_URL}/api/reports/items${queryParam}`); if((await resItems.clone().json()).success) this.itemReports = (await resItems.json()).data;
-                
-                // MENGAMBIL SALDO AWAL KHUSUS UNTUK TANGGAL YANG DIPILIH KASIR
+                if (this.reportPeriod === 'custom') {
+                    if (!this.startDate || !this.endDate) return alert('Isi Tanggal!');
+                    queryParam += `&start=${this.startDate}&end=${this.endDate}`;
+                }
+
+                const resGlobal = await fetch(`${SERVER_URL}/api/reports${queryParam}`);
+                const jsonGlobal = await resGlobal.json();
+                if (jsonGlobal.success) this.reportData = jsonGlobal.data;
+
+                const resItems = await fetch(`${SERVER_URL}/api/reports/items${queryParam}`);
+                const jsonItems = await resItems.json();
+                if (jsonItems.success) this.itemReports = jsonItems.data;
+
+                // Ambil Saldo Awal Laci dari Database Neon (sinkron antar perangkat)
                 let tglTarget = new Date();
                 if (this.reportPeriod === 'custom' && this.startDate) tglTarget = new Date(this.startDate);
-                const strDate = tglTarget.getFullYear() + '-' + String(tglTarget.getMonth() + 1).padStart(2, '0') + '-' + String(tglTarget.getDate()).padStart(2, '0');
-                this.saldoAwalLaci = parseInt(localStorage.getItem('saldo_laci_' + strDate)) || 0;
-                
+                const strDate = this.getDateKey(tglTarget);
+                try {
+                    const resDrawer = await fetch(`${SERVER_URL}/api/cash-drawer?date=${strDate}`);
+                    const jsonDrawer = await resDrawer.json();
+                    this.saldoAwalLaci = jsonDrawer.success ? (jsonDrawer.data.amount || 0) : 0;
+                } catch (_) {
+                    this.saldoAwalLaci = 0;
+                }
             } catch (error) {}
         },
 
@@ -845,34 +953,31 @@ function posApp() {
         },
 
         async batalPiutang(invoice) {
-            const sandi = prompt(`🔒 BATALKAN KASBON / PIUTANG\nMasukkan PIN Admin untuk menghapus piutang dari ${invoice.split(' [')[0]} dan mengembalikan stok ke etalase:`); 
-            if (!sandi) return;
-            try {
-                const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: sandi }) });
-                if (!(await resPin.json()).success) return alert("❌ Akses ditolak! PIN Salah.");
-                if (!confirm(`⚠️ YAKIN MENGHAPUS PIUTANG INI?\nStok kue di etalase akan otomatis ditarik kembali/ditambahkan.`)) return;
+            if (!this.isSupervisorOrAdmin) return alert('❌ Khusus Supervisor atau Pemilik.');
+            const auth = await this.verifyRolePin(`🔒 BATALKAN KASBON / PIUTANG\nMasukkan PIN Supervisor atau Pemilik untuk menghapus piutang dari ${invoice.split(' [')[0]}:`, true);
+            if (!auth.ok) return;
+            if (!confirm(`⚠️ YAKIN MENGHAPUS PIUTANG INI?\nStok kue di etalase akan otomatis dikembalikan.`)) return;
 
-                const res = await fetch(`${SERVER_URL}/api/transactions/${invoice}`, { method: 'DELETE' });
-                if ((await res.json()).success) { 
-                    alert(`✅ Kasbon berhasil dibatalkan. Stok kue sudah dikembalikan.`); 
-                    this.fetchPiutang(); this.fetchReport(); this.fetchCatalog();
+            try {
+                const res = await fetch(`${SERVER_URL}/api/transactions/${encodeURIComponent(invoice)}?cashier=${encodeURIComponent(auth.actor)}`, { method: 'DELETE' });
+                if ((await res.json()).success) {
+                    alert(`✅ Kasbon berhasil dibatalkan. Stok kue sudah dikembalikan.`);
+                    this.fetchPiutang(); this.fetchReport(); this.fetchCatalog(); this.fetchAuditLogs();
                 } else { alert('Gagal menghapus kasbon.'); }
             } catch (e) { alert('Error saat menghapus kasbon.'); }
         },
 
         async terimaPelunasan(invoice) {
+            if (!this.isSupervisorOrAdmin) return alert('❌ Pelunasan piutang khusus Supervisor atau Pemilik.');
             const namaPelanggan = invoice.split(' [')[0];
-            
-            // 1. Tanya Metode Pembayaran
+
             const method = prompt(`💰 TERIMA PELUNASAN KASBON\n\nPelanggan: ${namaPelanggan}\n\nDibayar menggunakan apa?\nKetik "1" untuk TUNAI\nKetik "2" untuk QRIS / Transfer`, '1');
-            if (method === null) return; 
+            if (method === null) return;
             const newMethod = method === '2' ? 'QRIS' : 'Tunai';
 
-            // 2. Tanya Tanggal Pelunasan (Fitur Baru)
-            const tglBayar = prompt(`📅 TANGGAL PELUNASAN\n\nKapan uang ini dibayarkan ke toko?\n(Gunakan format: YYYY-MM-DD, contoh: 2026-08-26)\n\nKosongkan kolom ini dan klik OK jika dibayar HARI INI:`, '');
+            const tglBayar = prompt(`📅 TANGGAL PELUNASAN\n\nKapan uang ini dibayarkan ke toko?\n(Gunakan format: YYYY-MM-DD, contoh: 2026-12-03)\n\nKosongkan kolom ini dan klik OK jika dibayar HARI INI:`, '');
             if (tglBayar === null) return;
 
-            // 3. Tanya Keterangan Tambahan (Fitur Baru)
             const keterangan = prompt(`📝 KETERANGAN TAMBAHAN\n\nContoh: "Pelunasan nota tgl 24 oleh Pak Budi"\n\nKosongkan jika tidak ada catatan khusus:`, '');
             if (keterangan === null) return;
 
@@ -880,23 +985,24 @@ function posApp() {
             if (!confirm(`Tandai piutang ${namaPelanggan} LUNAS menggunakan ${newMethod.toUpperCase()}?\n\nTanggal Laporan: ${tglTampil}`)) return;
 
             try {
-                // Menambahkan paymentDate dan notes untuk dikirim ke Server
-                const payload = { 
-                    paymentMethod: newMethod, 
-                    paymentDate: tglBayar.trim() !== '' ? tglBayar : undefined, 
-                    notes: keterangan.trim() !== '' ? keterangan : undefined 
+                const payload = {
+                    paymentMethod: newMethod,
+                    paymentDate: tglBayar.trim() !== '' ? tglBayar : undefined,
+                    notes: keterangan.trim() !== '' ? keterangan : undefined,
+                    cashierName: this.activeCashier
                 };
-                
-                const res = await fetch(`${SERVER_URL}/api/transactions/${invoice}/pay`, { 
-                    method: 'PUT', 
-                    headers: { 'Content-Type': 'application/json' }, 
-                    body: JSON.stringify(payload) 
+
+                const res = await fetch(`${SERVER_URL}/api/transactions/${encodeURIComponent(invoice)}/pay`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
                 });
-                
-                if ((await res.json()).success) { 
-                    alert(`✅ BERHASIL! Piutang Lunas dan masuk laporan.`); 
-                    if(this.currentTab === 'piutang') this.fetchPiutang(); 
-                    if(this.currentTab === 'laporan') this.fetchReport(); 
+
+                if ((await res.json()).success) {
+                    alert(`✅ BERHASIL! Piutang Lunas dan masuk laporan.`);
+                    if (this.currentTab === 'piutang') this.fetchPiutang();
+                    if (this.currentTab === 'laporan') this.fetchReport();
+                    this.fetchAuditLogs();
                 } else {
                     alert('Gagal memproses pelunasan ke server.');
                 }
@@ -906,19 +1012,58 @@ function posApp() {
         printReceipt() { this.isPrintingReceipt = true; setTimeout(() => { window.print(); setTimeout(() => { this.isPrintingReceipt = false; }, 3000); }, 500); },
         printCatalog() { this.isPrintingCatalog = true; setTimeout(() => { window.print(); setTimeout(() => { this.isPrintingCatalog = false; }, 3000); }, 500); },
 
-        async submitExpense() {
-            if(!this.expDesc || !this.expAmount) return alert('Isi keterangan & nominal beban');
-            
-            // POLISI TIDUR: Mencegah Double Input untuk Nota Vendor Baru
+        async submitExpense(forceDuplicate = false) {
+            if (this.isProcessing) return;
+            if (!this.expDesc || !this.expAmount) return alert('Isi keterangan & nominal beban');
+
             if (this.expCat === 'Pembayaran Vendor (Kue / Stok)') {
-                if (!confirm('⚠️ STOP!\n\nApakah ini pembayaran untuk kue yang baru datang (stok masuk) hari ini?\n\n- JIKA YA: Klik BATAL (Cancel) dan gunakan menu Terima Barang.\n- JIKA BUKAN (Hanya bayar sisa utang lama): Klik OK untuk lanjut mencatat.')) return;
+                if (!this.isSupervisorOrAdmin) {
+                    return alert('❌ Kategori Pembayaran Vendor hanya boleh diinput lewat menu Terima Barang (atau oleh Supervisor/Pemilik untuk sisa utang lama).');
+                }
+                if (!forceDuplicate) {
+                    if (!confirm('⚠️ STOP!\n\nApakah ini pembayaran untuk kue yang baru datang (stok masuk) hari ini?\n\n- JIKA YA: Klik BATAL (Cancel) dan gunakan menu Terima Barang.\n- JIKA BUKAN (Hanya bayar sisa utang lama): Klik OK untuk lanjut mencatat.')) return;
+                }
             }
 
+            this.isProcessing = true;
             try {
-                const payload = { category: this.expCat, description: this.expDesc, amount: this.expAmount, paymentMethod: this.expMethod };
-                const res = await fetch(`${SERVER_URL}/api/expenses`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-                if((await res.json()).success) { alert('Tercatat!'); this.expDesc = ''; this.expAmount = ''; this.fetchReport(); }
-            } catch(e) {}
+                const payload = {
+                    category: this.expCat,
+                    description: this.expDesc,
+                    amount: this.expAmount,
+                    paymentMethod: this.expMethod,
+                    cashierName: this.activeCashier,
+                    forceDuplicate
+                };
+                const res = await fetch(`${SERVER_URL}/api/expenses`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const result = await res.json();
+
+                if (result.isDuplicate) {
+                    this.isProcessing = false;
+                    const detailLama = this.formatDuplicateInfo(result.existing);
+                    if (confirm(`⚠️ DETEKSI POTENSI INPUT GANDA!\n\nHari ini sudah ada catatan dengan nominal/rincian yang cocok:\n${detailLama}\n\nJika ini pembayaran nota yang sudah ditutup di Terima Barang, klik BATAL.\nKlik OK hanya jika Anda YAKIN ini transaksi baru yang berbeda.`)) {
+                        return await this.submitExpense(true);
+                    }
+                    return;
+                }
+
+                if (result.success) {
+                    alert('✅ Pengeluaran berhasil tercatat!');
+                    this.expDesc = '';
+                    this.expAmount = '';
+                    this.fetchReport();
+                } else {
+                    alert('❌ Gagal menyimpan pengeluaran: ' + (result.message || 'Error server'));
+                }
+            } catch (e) {
+                alert('Error koneksi ke server.');
+            } finally {
+                this.isProcessing = false;
+            }
         },
 
         async addSupplier() {
@@ -975,6 +1120,7 @@ function posApp() {
         },
 
         async openAddProduct() {
+            if (!this.isSupervisorOrAdmin) return alert('❌ Tambah produk khusus Supervisor atau Pemilik.');
             this.fetchOptions();
             this.newProduct = { name: '', categoryId: '', supplierId: '', buyPrice: '', sellPrice: '', stock: '', image: '' };
             this.showAddProductModal = true;
@@ -984,30 +1130,26 @@ function posApp() {
         closeAddProduct() { this.showAddProductModal = false; },
 
         async submitProduct() {
+            if (!this.isSupervisorOrAdmin) return alert('❌ Khusus Supervisor atau Pemilik.');
             if (!this.newProduct.name || !this.newProduct.categoryId || !this.newProduct.supplierId || !this.newProduct.sellPrice) return alert('Lengkapi data wajib (*)');
-            
-            // SUNTIKAN OTOMATIS: Jika kolom stok dibiarkan kosong, otomatis ubah jadi 0 agar server tidak error
+
             if (this.newProduct.stock === '' || this.newProduct.stock === null || this.newProduct.stock === undefined) {
                 this.newProduct.stock = 0;
             }
 
             this.isProcessing = true;
             try {
-                const res = await fetch(`${SERVER_URL}/api/products`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.newProduct) });
+                const payload = { ...this.newProduct, cashierName: this.activeCashier };
+                const res = await fetch(`${SERVER_URL}/api/products`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
                 const result = await res.json();
-                if (result.success) { alert('✅ Produk berhasil ditambahkan!'); this.closeAddProduct(); this.fetchCatalog(); } else { alert('Gagal.'); }
+                if (result.success) { alert('✅ Produk berhasil ditambahkan!'); this.closeAddProduct(); this.fetchCatalog(); this.fetchAuditLogs(); } else { alert('Gagal.'); }
             } catch (e) {} finally { this.isProcessing = false; }
         },
 
         async openEditProduct(product) {
-            // -- MULAI GEMBOK PIN ADMIN --
-            const sandi = prompt("🔒 OTORISASI ADMIN\n\nMasukkan PIN Admin untuk mengubah nama atau harga produk:");
-            if (!sandi) return;
-            try {
-                const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: sandi }) });
-                if (!(await resPin.json()).success) return alert("❌ Akses ditolak! PIN Admin salah.");
-            } catch(e) { return alert("Gagal verifikasi PIN."); }
-            // -- SELESAI GEMBOK --
+            if (!this.isSupervisorOrAdmin) return alert('❌ Edit produk khusus Supervisor atau Pemilik.');
+            const auth = await this.verifyRolePin("🔒 OTORISASI UBAH PRODUK\n\nMasukkan PIN Supervisor atau Pemilik untuk mengubah nama atau harga produk:", true);
+            if (!auth.ok) return;
 
             await this.fetchOptions();
             const cat = this.options.categories.find(c => c.name === product.category);
@@ -1018,7 +1160,8 @@ function posApp() {
                 supplierId: product.supplierId,
                 buyPrice: product.buyPrice,
                 sellPrice: product.price,
-                image: product.image || ''
+                image: product.image || '',
+                actor: auth.actor
             };
             this.showEditProductModal = true;
             setTimeout(() => { lucide.createIcons(); }, 10);
@@ -1030,12 +1173,14 @@ function posApp() {
             if (!this.editProductData.name || !this.editProductData.categoryId || !this.editProductData.supplierId || !this.editProductData.sellPrice) return alert('Lengkapi data wajib (*)');
             this.isProcessing = true;
             try {
-                const res = await fetch(`${SERVER_URL}/api/products/${this.editProductData.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.editProductData) });
+                const payload = { ...this.editProductData, cashierName: this.editProductData.actor || this.activeCashier };
+                const res = await fetch(`${SERVER_URL}/api/products/${this.editProductData.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
                 const result = await res.json();
-                if (result.success) { 
-                    alert('✅ Data produk berhasil diperbarui!'); 
-                    this.closeEditProduct(); 
-                    this.fetchCatalog(); 
+                if (result.success) {
+                    alert('✅ Data produk berhasil diperbarui!');
+                    this.closeEditProduct();
+                    this.fetchCatalog();
+                    this.fetchAuditLogs();
                 } else { alert('❌ Gagal mengupdate data di database.'); }
             } catch (e) {
                 alert('Terjadi kesalahan sistem/server: ' + e.message + '\n\n(Kemungkinan Vercel sedang proses update, mohon tunggu 1-2 menit lalu coba lagi).');
@@ -1049,12 +1194,11 @@ function posApp() {
         closeEditStock() { this.showEditStockModal = false; },
 
         async updateStock(product) {
-            const sandi = prompt("🔒 Masukkan PIN Admin untuk mengubah stok:"); if (!sandi) return;
-            const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: sandi }) });
-            if (!(await resPin.json()).success) return alert("❌ Akses ditolak! PIN Salah.");
-            
-            // Buka jendela baru dengan data produk yang diklik
-            this.editStockData = { product: product, newStock: product.stock, reason: '', notes: '' };
+            if (!this.isSupervisorOrAdmin) return alert('❌ Koreksi stok khusus Supervisor atau Pemilik.');
+            const auth = await this.verifyRolePin("🔒 KOREKSI STOK\nMasukkan PIN Supervisor atau Pemilik:", true);
+            if (!auth.ok) return;
+
+            this.editStockData = { product: product, newStock: product.stock, reason: '', notes: '', actor: auth.actor };
             this.showEditStockModal = true;
             setTimeout(() => { lucide.createIcons(); }, 10);
         },
@@ -1066,51 +1210,53 @@ function posApp() {
             this.isProcessing = true;
             const diffQty = this.editStockData.newStock - this.editStockData.product.stock;
             const reasonText = this.editStockData.reason + (this.editStockData.notes ? ` (${this.editStockData.notes})` : '');
+            const actor = this.editStockData.actor || this.activeCashier;
 
             try {
-                // Kirim perubahan stok, nama kasir, beserta alasan lengkapnya ke server
-                const res = await fetch(`${SERVER_URL}/api/products/${this.editStockData.product.id}/stock-v2?cashier=${encodeURIComponent(this.activeCashier)}&reason=${encodeURIComponent(reasonText)}`, { 
-                    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ newStock: this.editStockData.newStock }) 
+                const res = await fetch(`${SERVER_URL}/api/products/${this.editStockData.product.id}/stock-v2?cashier=${encodeURIComponent(actor)}&reason=${encodeURIComponent(reasonText)}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ newStock: this.editStockData.newStock })
                 });
-                
-                if ((await res.json()).success) { 
-                    if (diffQty > 0) { 
-                        localStorage.setItem('last_restock_date_' + this.editStockData.product.id, new Date().toISOString()); 
-                    } else if (diffQty < 0) {
-                        this.fetchAuditLogs();
+
+                if ((await res.json()).success) {
+                    if (diffQty > 0) {
+                        localStorage.setItem('last_restock_date_' + this.editStockData.product.id, new Date().toISOString());
                     }
-                    alert(`✅ Penyesuaian stok berhasil disimpan!`); 
+                    this.fetchAuditLogs();
+                    alert(`✅ Penyesuaian stok berhasil disimpan!`);
                     this.closeEditStock();
-                    this.fetchCatalog(); 
-                } 
+                    this.fetchCatalog();
+                }
             } catch (e) { alert('Error koneksi saat ubah stok.'); }
             finally { this.isProcessing = false; }
         },
-        
+
         async deleteTransaction(invoice) {
-            const sandi = prompt(`🔒 HAPUS STRUK ${invoice}\nMasukkan PIN Admin:`); if (!sandi) return;
-            const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: sandi }) });
-            if (!(await resPin.json()).success) return alert("❌ Akses ditolak!");
+            if (!this.isSupervisorOrAdmin) return alert('❌ Hapus struk khusus Supervisor atau Pemilik.');
+            const auth = await this.verifyRolePin(`🔒 HAPUS STRUK ${invoice}\nMasukkan PIN Supervisor atau Pemilik:`, true);
+            if (!auth.ok) return;
             if (!confirm(`⚠️ YAKIN INGIN MEMBATALKAN STRUK ${invoice}?`)) return;
             try {
-                const res = await fetch(`${SERVER_URL}/api/transactions/${invoice}?cashier=${encodeURIComponent(this.activeCashier)}`, { method: 'DELETE' });
-                if ((await res.json()).success) { alert(`Struk dihapus & stok dikembalikan.`); this.fetchReport(); this.fetchCatalog(); this.fetchAuditLogs(); } 
+                const res = await fetch(`${SERVER_URL}/api/transactions/${encodeURIComponent(invoice)}?cashier=${encodeURIComponent(auth.actor)}`, { method: 'DELETE' });
+                if ((await res.json()).success) { alert(`Struk dihapus & stok dikembalikan.`); this.fetchReport(); this.fetchCatalog(); this.fetchAuditLogs(); }
             } catch (e) {}
         },
 
         async deleteExpense(id) {
-            const sandi = prompt(`🔒 HAPUS PENGELUARAN\nMasukkan PIN Admin:`); if (!sandi) return;
-            const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: sandi }) });
-            if (!(await resPin.json()).success) return alert("❌ Akses ditolak!");
+            if (!this.isSupervisorOrAdmin) return alert('❌ Hapus pengeluaran khusus Supervisor atau Pemilik.');
+            const auth = await this.verifyRolePin(`🔒 HAPUS PENGELUARAN\nMasukkan PIN Supervisor atau Pemilik:`, true);
+            if (!auth.ok) return;
             if (!confirm(`⚠️ YAKIN INGIN MENGHAPUS PENGELUARAN INI?`)) return;
             try {
-                const res = await fetch(`${SERVER_URL}/api/expenses/${id}?cashier=${encodeURIComponent(this.activeCashier)}`, { method: 'DELETE' });
-                if ((await res.json()).success) { alert(`Pengeluaran dihapus.`); this.fetchReport(); this.fetchAuditLogs(); } 
+                const res = await fetch(`${SERVER_URL}/api/expenses/${id}?cashier=${encodeURIComponent(auth.actor)}`, { method: 'DELETE' });
+                if ((await res.json()).success) { alert(`Pengeluaran dihapus.`); this.fetchReport(); this.fetchAuditLogs(); }
             } catch (e) {}
         },
 
         // MULAI PASTE DARI SINI: FUNGSI MENU PENGATURAN
         async changeAdminPin() {
+            if (!this.isAdmin) return alert('❌ Khusus Pemilik/Admin.');
             if (!this.oldPin || !this.newPin) return alert('Isi PIN Lama dan PIN Baru!');
             if (this.newPin.length < 4) return alert('PIN minimal 4 angka.');
             try {
@@ -1121,7 +1267,7 @@ function posApp() {
                 });
                 const data = await res.json();
                 if (data.success) {
-                    alert('✅ PIN Admin berhasil diubah!');
+                    alert('✅ PIN Pemilik/Admin berhasil diubah!');
                     this.oldPin = ''; this.newPin = '';
                 } else {
                     alert('❌ Gagal! PIN Lama salah.');
@@ -1130,38 +1276,59 @@ function posApp() {
         },
 
         async addCashier() {
-            if (!this.newCashierName || !this.newCashierPin) return alert('Isi Nama dan PIN Kasir!');
+            if (!this.isAdmin) return alert('❌ Khusus Pemilik/Admin.');
+            if (!this.newCashierName || !this.newCashierPin) return alert('Isi Nama dan PIN Pegawai!');
             try {
                 const res = await fetch(`${SERVER_URL}/api/cashiers`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ name: this.newCashierName, pin: this.newCashierPin })
+                    body: JSON.stringify({ name: this.newCashierName.trim(), pin: String(this.newCashierPin).trim(), role: this.newCashierRole })
                 });
                 if ((await res.json()).success) {
-                    alert('✅ Kasir berhasil ditambah!');
-                    this.newCashierName = ''; this.newCashierPin = '';
+                    const labelRole = this.newCashierRole === 'supervisor' ? 'Supervisor' : 'Kasir';
+                    alert(`✅ Akun ${labelRole} "${this.newCashierName.trim()}" berhasil ditambahkan!`);
+                    this.newCashierName = ''; this.newCashierPin = ''; this.newCashierRole = 'kasir';
                     this.fetchCashiers();
-                } else { 
-                    alert('Gagal menambah kasir. PIN mungkin sudah dipakai oleh kasir lain.'); 
+                } else {
+                    alert('Gagal menambah pegawai. PIN mungkin sudah dipakai oleh akun lain.');
                 }
-            } catch(e) { alert('Error koneksi ke server.'); }
+            } catch (e) { alert('Error koneksi ke server.'); }
+        },
+
+        async toggleCashierRole(c) {
+            if (!this.isAdmin) return alert('❌ Khusus Pemilik/Admin.');
+            const nextRole = c.role === 'supervisor' ? 'kasir' : 'supervisor';
+            const labelNext = nextRole === 'supervisor' ? 'SUPERVISOR' : 'KASIR BIASA';
+            const auth = await this.verifyRolePin(`🔒 UBAH JABATAN PEGAWAI\nMasukkan PIN Pemilik untuk mengubah ${c.name} menjadi ${labelNext}:`, false);
+            if (!auth.ok) return;
+
+            try {
+                const res = await fetch(`${SERVER_URL}/api/cashiers/${c.id}/role`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ role: nextRole })
+                });
+                if ((await res.json()).success) {
+                    alert(`✅ Jabatan ${c.name} berhasil diubah menjadi ${labelNext}!`);
+                    this.fetchCashiers();
+                } else {
+                    alert('❌ Gagal mengubah jabatan.');
+                }
+            } catch (e) { alert('Error koneksi ke server.'); }
         },
 
         async deleteCashier(id, name) {
-            const sandi = prompt(`🔒 HAPUS KASIR\nMasukkan PIN Admin untuk menghapus kasir ${name}:`); 
-            if (!sandi) return;
+            if (!this.isAdmin) return alert('❌ Khusus Pemilik/Admin.');
+            const auth = await this.verifyRolePin(`🔒 HAPUS PEGAWAI\nMasukkan PIN Pemilik untuk mencabut akses ${name}:`, false);
+            if (!auth.ok) return;
+            if (!confirm(`Yakin ingin menghapus akses login untuk ${name}?`)) return;
             try {
-                const resPin = await fetch(`${SERVER_URL}/api/settings/verify-pin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: sandi }) });
-                if (!(await resPin.json()).success) return alert("❌ Akses ditolak! PIN Admin Salah.");
-
-                if (!confirm(`Yakin ingin menghapus akses login untuk ${name}?`)) return;
-                
                 const res = await fetch(`${SERVER_URL}/api/cashiers/${id}`, { method: 'DELETE' });
                 if ((await res.json()).success) {
-                    alert(`✅ Akses kasir ${name} dicabut.`);
+                    alert(`✅ Akses ${name} dicabut.`);
                     this.fetchCashiers();
                 }
-            } catch(e) { alert('Error koneksi ke server.'); }
+            } catch (e) { alert('Error koneksi ke server.'); }
         }
     }
 }

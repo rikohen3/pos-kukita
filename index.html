@@ -81,10 +81,10 @@
                 <button @click="currentTab = 'produk'" :class="currentTab === 'produk' ? 'bg-brand-brown text-white' : 'text-gray-600 hover:bg-brand-gray'" class="flex items-center p-3 rounded-lg transition text-left"><i data-lucide="package" class="w-6 h-6 md:mr-3"></i><span class="hidden md:block font-medium">Master Produk</span></button>
                 <button @click="currentTab = 'pengeluaran'" :class="currentTab === 'pengeluaran' ? 'bg-brand-brown text-white' : 'text-gray-600 hover:bg-brand-gray'" class="flex items-center p-3 rounded-lg transition text-left"><i data-lucide="wallet" class="w-6 h-6 md:mr-3"></i><span class="hidden md:block font-medium">Pengeluaran</span></button>
                 <button @click="currentTab = 'laporan'; fetchReport();" :class="currentTab === 'laporan' ? 'bg-brand-brown text-white' : 'text-gray-600 hover:bg-brand-gray'" class="flex items-center p-3 rounded-lg transition text-left"><i data-lucide="bar-chart-3" class="w-6 h-6 md:mr-3"></i><span class="hidden md:block font-medium">Laporan & Analitik</span></button>
-                <button x-show="activeCashier === 'Admin Toko'" @click="currentTab = 'riwayat'; fetchAuditLogs();" :class="currentTab === 'riwayat' ? 'bg-brand-brown text-white' : 'text-gray-600 hover:bg-brand-gray'" class="flex items-center p-3 rounded-lg transition text-left">
+                <button x-show="isAdmin" @click="currentTab = 'riwayat'; fetchAuditLogs();" :class="currentTab === 'riwayat' ? 'bg-brand-brown text-white' : 'text-gray-600 hover:bg-brand-gray'" class="flex items-center p-3 rounded-lg transition text-left">
                     <i data-lucide="shield-alert" class="w-6 h-6 md:mr-3 text-orange-500"></i><span class="hidden md:block font-bold">Riwayat Aktivitas</span>
                 </button>
-                <button @click="currentTab = 'pengaturan'" :class="currentTab === 'pengaturan' ? 'bg-brand-brown text-white' : 'text-gray-600 hover:bg-brand-gray'" class="flex items-center p-3 rounded-lg transition text-left"><i data-lucide="settings" class="w-6 h-6 md:mr-3"></i><span class="hidden md:block font-medium">Pengaturan</span></button>
+                <button x-show="isAdmin" @click="currentTab = 'pengaturan'; fetchCashiers();" :class="currentTab === 'pengaturan' ? 'bg-brand-brown text-white' : 'text-gray-600 hover:bg-brand-gray'" class="flex items-center p-3 rounded-lg transition text-left"><i data-lucide="settings" class="w-6 h-6 md:mr-3"></i><span class="hidden md:block font-medium">Pengaturan</span></button>
             </nav>
             <div class="p-4 border-t flex items-center justify-center md:justify-start"><div class="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center text-green-600 font-bold"><i data-lucide="wifi" class="w-5 h-5"></i></div><div class="hidden md:block ml-3"><p class="text-sm font-bold text-green-600">Server Online</p><p class="text-xs text-gray-500">Terkoneksi ke DB</p></div></div>
         </aside>
@@ -99,6 +99,7 @@
                     <div class="flex items-center gap-2 bg-orange-100 px-3 py-1.5 rounded-full border border-orange-200">
                         <i data-lucide="user-check" class="w-4 h-4 text-brand-orange"></i>
                         <span class="text-xs md:text-sm font-bold text-brand-brown" x-text="activeCashier"></span>
+                        <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full uppercase" :class="isAdmin ? 'bg-brand-brown text-white' : (activeRole === 'supervisor' ? 'bg-blue-600 text-white' : 'bg-white text-gray-600')" x-text="activeRoleLabel"></span>
                         <button @click="logout()" class="ml-1 text-red-400 hover:text-red-600"><i data-lucide="log-out" class="w-4 h-4"></i></button>
                     </div>
                 </div>
@@ -268,10 +269,10 @@
                                 <div class="grid grid-cols-2 gap-2">
                                     <div class="flex flex-col border border-gray-200 rounded p-1 md:p-1.5 bg-gray-50">
                                         <span class="text-[8px] md:text-[9px] font-bold text-gray-500 mb-1 text-center uppercase tracking-wider">Masuk / Datang</span>
-                                        <div class="flex items-center justify-between bg-white rounded border border-gray-200 shadow-sm">
-                                            <button @click="updateRestockQty(index, -1)" class="w-6 h-6 md:w-7 md:h-7 flex items-center justify-center bg-gray-50 text-gray-600 hover:bg-gray-100 rounded-l text-sm font-bold">-</button>
-                                            <input type="number" x-model.number="item.qty" @input="saveDraftLocally()" class="w-8 md:w-10 text-center text-[11px] md:text-xs font-bold outline-none bg-transparent p-0">
-                                            <button @click="updateRestockQty(index, 1)" class="w-6 h-6 md:w-7 md:h-7 flex items-center justify-center bg-gray-50 text-gray-600 hover:bg-gray-100 rounded-r text-sm font-bold">+</button>
+                                        <div class="flex items-center justify-between rounded border border-gray-200 shadow-sm" :class="item.alreadyInStock ? 'bg-gray-100 opacity-75' : 'bg-white'">
+                                            <button @click="updateRestockQty(index, -1)" :disabled="item.alreadyInStock" class="w-6 h-6 md:w-7 md:h-7 flex items-center justify-center bg-gray-50 text-gray-600 hover:bg-gray-100 rounded-l text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed">-</button>
+                                            <input type="number" x-model.number="item.qty" @input="saveDraftLocally()" :disabled="item.alreadyInStock" class="w-8 md:w-10 text-center text-[11px] md:text-xs font-bold outline-none bg-transparent p-0 disabled:text-gray-500 disabled:cursor-not-allowed">
+                                            <button @click="updateRestockQty(index, 1)" :disabled="item.alreadyInStock" class="w-6 h-6 md:w-7 md:h-7 flex items-center justify-center bg-gray-50 text-gray-600 hover:bg-gray-100 rounded-r text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed">+</button>
                                         </div>
                                     </div>
                                     
@@ -410,8 +411,8 @@
 
                             <div class="p-3 grid grid-cols-3 gap-2">
                                 <button @click="printPO(order)" class="col-span-3 bg-brand-brown text-white hover:bg-orange-800 font-bold py-2 rounded-lg text-xs md:text-sm flex justify-center items-center gap-1 transition shadow-sm mb-1"><i data-lucide="printer" class="w-4 h-4"></i> Cetak Struk PO</button>
-                                <button @click="deleteOrder(order.id, order.customerName)" class="col-span-1 bg-red-50 text-red-600 hover:bg-red-100 font-bold py-2 rounded-lg text-xs flex justify-center items-center gap-1 transition"><i data-lucide="trash-2" class="w-3 h-3"></i> Batal</button>
-                                <button @click="completeOrder(order)" class="col-span-2 bg-green-500 text-white hover:bg-green-600 font-bold py-2 rounded-lg text-xs md:text-sm flex justify-center items-center gap-1 transition shadow-sm"><i data-lucide="check-circle" class="w-4 h-4"></i> Selesai & Ambil Kue</button>
+                                <button x-show="isSupervisorOrAdmin" @click="deleteOrder(order.id, order.customerName)" class="col-span-1 bg-red-50 text-red-600 hover:bg-red-100 font-bold py-2 rounded-lg text-xs flex justify-center items-center gap-1 transition"><i data-lucide="trash-2" class="w-3 h-3"></i> Batal</button>
+                                <button @click="completeOrder(order)" :class="isSupervisorOrAdmin ? 'col-span-2' : 'col-span-3'" class="bg-green-500 text-white hover:bg-green-600 font-bold py-2 rounded-lg text-xs md:text-sm flex justify-center items-center gap-1 transition shadow-sm"><i data-lucide="check-circle" class="w-4 h-4"></i> Selesai & Ambil Kue</button>
                             </div>
                         </div>
                     </template>
@@ -459,10 +460,11 @@
                                     <p class="text-[10px] text-gray-400 font-bold uppercase">Total Tagihan</p>
                                     <p class="font-bold text-xl text-red-600" x-text="formatRupiah(p.total)"></p>
                                 </div>
-                                <div class="flex gap-2">
+                                <div x-show="isSupervisorOrAdmin" class="flex gap-2">
                                     <button @click="batalPiutang(p.invoice)" class="bg-white text-red-500 border border-red-200 font-bold py-2 px-3 rounded-lg text-sm hover:bg-red-50 transition shadow-sm flex items-center gap-1" title="Batalkan Kasbon"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
                                     <button @click="terimaPelunasan(p.invoice)" class="bg-green-500 text-white font-bold py-2 px-3 rounded-lg text-sm hover:bg-green-600 transition shadow-md flex items-center gap-1"><i data-lucide="banknote" class="w-4 h-4"></i> Lunas</button>
                                 </div>
+                                <span x-show="!isSupervisorOrAdmin" class="text-[10px] font-semibold text-gray-400 italic text-right">Pelunasan oleh<br>Supervisor / Pemilik</span>
                             </div>
                         </div>
                     </template>
@@ -481,8 +483,8 @@
                     <button @click="printCatalog()" class="bg-orange-100 text-brand-orange hover:bg-orange-200 px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition">
                         <i data-lucide="book-open" class="w-4 h-4"></i> <span class="hidden md:inline">Katalog Promo</span>
                     </button>
-                    <!-- TOMBOL TAMBAH PRODUK -->
-                    <button @click="openAddProduct()" class="bg-brand-brown hover:bg-orange-800 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition">
+                    <!-- TOMBOL TAMBAH PRODUK (SUPERVISOR & PEMILIK) -->
+                    <button x-show="isSupervisorOrAdmin" @click="openAddProduct()" class="bg-brand-brown hover:bg-orange-800 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition">
                         <i data-lucide="plus-circle" class="w-4 h-4"></i> <span class="hidden md:inline">Tambah Produk</span>
                     </button>
                 </div>
@@ -530,7 +532,7 @@
                                     <th class="p-3">Harga Modal</th>
                                     <th class="p-3">Harga Jual</th>
                                     <th class="p-3">Sisa Stok (Fisik)</th>
-                                    <th class="p-3 min-w-[180px]">Aksi</th>
+                                    <th x-show="isSupervisorOrAdmin" class="p-3 min-w-[180px]">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -552,12 +554,12 @@
                                                 <span x-text="product.lastRestock ? 'Masuk: ' + formatDateShort(product.lastRestock) : 'Waktu masuk belum tercatat'"></span>
                                                 <span x-show="isStockOld(product)" title="Cek Fisik! Barang ini kemungkinan basi/kadaluarsa karena nginap terlalu lama." class="bg-red-100 px-1 rounded animate-pulse">⚠️ LAMA</span>
                                                 <!-- TOMBOL RESET UMUR -->
-                                                <button x-show="isStockOld(product)" @click="resetStockAge(product.id, product.name)" class="bg-green-100 hover:bg-green-200 text-green-700 px-1.5 py-0.5 rounded shadow-sm flex items-center gap-1 cursor-pointer transition">
+                                                <button x-show="isStockOld(product) && isSupervisorOrAdmin" @click="resetStockAge(product.id, product.name)" class="bg-green-100 hover:bg-green-200 text-green-700 px-1.5 py-0.5 rounded shadow-sm flex items-center gap-1 cursor-pointer transition">
                                                     <i data-lucide="refresh-cw" class="w-3 h-3"></i> Layak
                                                 </button>
                                             </div>
                                         </td>
-                                        <td class="p-3">
+                                        <td x-show="isSupervisorOrAdmin" class="p-3">
                                             <div class="flex items-center gap-2 whitespace-nowrap">
                                                 <button x-show="product.type === 'product'" @click="openEditProduct(product)" class="bg-yellow-50 hover:bg-yellow-100 text-yellow-700 font-bold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1.5 shadow-sm border border-yellow-200 transition"><i data-lucide="edit" class="w-3.5 h-3.5"></i> Ubah Info</button>
                                                 <button x-show="product.type === 'product'" @click="updateStock(product)" class="bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1.5 shadow-sm border border-blue-200 transition"><i data-lucide="layers" class="w-3.5 h-3.5"></i> Stok</button>
@@ -589,18 +591,20 @@
                         <div>
                             <label class="block text-sm font-semibold text-gray-700 mb-2">Kategori</label>
                             <select x-model="expCat" class="w-full p-2 border rounded-lg outline-none focus:ring-2 focus:ring-brand-brown font-medium">
-                                <option>Pembayaran Vendor (Kue / Stok)</option>
-                                <option>Perlengkapan (Kotak, Kresek)</option>
-                                <option>Biaya Operasional (Listrik, WiFi)</option>
-                                <option>Transportasi / Ongkir</option>
-                                <option>Biaya Gaji Karyawan</option>
-                                <option>Lain-lain</option>
+                                <option value="Transportasi / Ongkir">Transportasi / Ongkir</option>
+                                <option value="Perlengkapan (Kotak, Kresek)">Perlengkapan (Kotak, Kresek)</option>
+                                <option value="Biaya Operasional (Listrik, WiFi)">Biaya Operasional (Listrik, WiFi)</option>
+                                <option value="Biaya Gaji Karyawan">Biaya Gaji Karyawan</option>
+                                <option value="Lain-lain">Lain-lain</option>
+                                <template x-if="isSupervisorOrAdmin">
+                                    <option value="Pembayaran Vendor (Kue / Stok)">Pembayaran Vendor (Kue / Stok)</option>
+                                </template>
                             </select>
                         </div>
-                        <div class="md:col-span-2"><label class="block text-sm font-semibold text-gray-700 mb-2">Keterangan</label><input type="text" x-model="expDesc" placeholder="Cth: Bayar sisa nota Yanti kemarin" class="w-full p-2 border rounded-lg outline-none focus:ring-2 focus:ring-brand-brown"></div>
+                        <div class="md:col-span-2"><label class="block text-sm font-semibold text-gray-700 mb-2">Keterangan</label><input type="text" x-model="expDesc" placeholder="Cth: Ongkir Mba Lisna, Beli kresek, WiFi" class="w-full p-2 border rounded-lg outline-none focus:ring-2 focus:ring-brand-brown"></div>
                         <div><label class="block text-sm font-semibold text-gray-700 mb-2">Nominal (Rp)</label><input type="number" x-model="expAmount" placeholder="0" class="w-full p-2 border rounded-lg outline-none focus:ring-2 focus:ring-brand-brown"></div>
                     </div>
-                    <div class="mt-4 flex justify-end"><button @click="submitExpense()" class="w-full md:w-auto bg-red-500 text-white px-6 py-3 md:py-2 rounded-lg font-bold hover:bg-red-600 flex items-center justify-center gap-2"><i data-lucide="save" class="w-4 h-4"></i> Catat Pengeluaran</button></div>
+                    <div class="mt-4 flex justify-end"><button @click="submitExpense()" :disabled="isProcessing" class="w-full md:w-auto bg-red-500 text-white px-6 py-3 md:py-2 rounded-lg font-bold hover:bg-red-600 disabled:opacity-50 flex items-center justify-center gap-2"><i data-lucide="loader-2" class="w-4 h-4 animate-spin" x-show="isProcessing"></i><i data-lucide="save" class="w-4 h-4" x-show="!isProcessing"></i> <span x-text="isProcessing ? 'Menyimpan...' : 'Catat Pengeluaran'"></span></button></div>
                 </div>
             </div>
         </main>
@@ -613,13 +617,14 @@
                     <h1 class="text-lg font-bold text-gray-800 md:hidden">Laporan</h1>
                 </div>
                 <div class="flex flex-col md:flex-row w-full md:w-auto items-stretch md:items-center gap-2 md:gap-3">
-                    <select x-model="reportPeriod" @change="if(reportPeriod !== 'custom') fetchReport()" class="bg-gray-50 border border-gray-200 text-gray-700 font-medium text-sm rounded-lg focus:ring-brand-brown focus:border-brand-brown block p-2 outline-none w-full md:w-auto">
+                    <div x-show="!isSupervisorOrAdmin" class="bg-gray-100 border border-gray-200 text-gray-600 font-bold text-sm rounded-lg px-3 py-2 text-center">Periode: Hari Ini</div>
+                    <select x-show="isSupervisorOrAdmin" x-model="reportPeriod" @change="if(reportPeriod !== 'custom') fetchReport()" class="bg-gray-50 border border-gray-200 text-gray-700 font-medium text-sm rounded-lg focus:ring-brand-brown focus:border-brand-brown block p-2 outline-none w-full md:w-auto">
                         <option value="today">Hari Ini</option>
                         <option value="month">Bulan Ini</option>
                         <option value="all">Semua Waktu</option>
                         <option value="custom">Pilih Tanggal...</option>
                     </select>
-                    <div x-show="reportPeriod === 'custom'" class="flex items-center gap-2 w-full md:w-auto" style="display: none;">
+                    <div x-show="isSupervisorOrAdmin && reportPeriod === 'custom'" class="flex items-center gap-2 w-full md:w-auto" style="display: none;">
                         <input type="date" x-model="startDate" class="flex-1 md:w-auto p-2 border border-gray-200 rounded-lg text-xs md:text-sm outline-none focus:ring-2 focus:ring-brand-brown text-gray-600">
                         <span class="text-xs md:text-sm font-bold text-gray-400">s/d</span>
                         <input type="date" x-model="endDate" class="flex-1 md:w-auto p-2 border border-gray-200 rounded-lg text-xs md:text-sm outline-none focus:ring-2 focus:ring-brand-brown text-gray-600">
@@ -641,7 +646,7 @@
                 
                 <!-- SUB-TAB 1: RINGKASAN & OMSET -->
                 <div x-show="reportSubTab === 'ringkasan'">
-                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 mb-6">
+                    <div class="grid gap-3 md:gap-4 mb-6" :class="isAdmin ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-1 md:grid-cols-3'">
                         <!-- Kotak Pendapatan -->
                         <div class="bg-white p-3 md:p-5 rounded-xl border border-gray-100 shadow-sm flex flex-col justify-between">
                             <div>
@@ -658,17 +663,18 @@
                             </div>
                         </div>
 
-                        <!-- Kotak Laba -->
-                        <div class="bg-white p-3 md:p-5 rounded-xl border border-gray-100 shadow-sm flex flex-col justify-between">
+                        <!-- Kotak Laba Bersih Bisnis (OPSI B — KHUSUS PEMILIK/ADMIN) -->
+                        <div x-show="isAdmin" class="bg-white p-3 md:p-5 rounded-xl border border-emerald-100 shadow-sm flex flex-col justify-between">
                             <div>
                                 <div class="flex items-center mb-1 md:mb-2">
-                                    <div class="w-8 h-8 md:w-10 md:h-10 bg-yellow-100 text-yellow-600 rounded-full flex items-center justify-center mr-2 md:mr-3"><i data-lucide="piggy-bank" class="w-4 h-4 md:w-5 md:h-5"></i></div>
-                                    <p class="text-[10px] md:text-sm font-semibold text-gray-500 leading-tight">Laba Kotor Bisnis</p>
+                                    <div class="w-8 h-8 md:w-10 md:h-10 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mr-2 md:mr-3"><i data-lucide="piggy-bank" class="w-4 h-4 md:w-5 md:h-5"></i></div>
+                                    <p class="text-[10px] md:text-sm font-semibold text-gray-500 leading-tight">Laba Bersih Bisnis</p>
                                 </div>
-                                <p class="text-lg md:text-2xl font-bold text-gray-800" x-text="formatRupiah(reportData.grossProfit || 0)"></p>
+                                <p class="text-lg md:text-2xl font-bold" :class="(reportData.netBusinessProfit || 0) < 0 ? 'text-red-600' : 'text-emerald-700'" x-text="formatRupiah(reportData.netBusinessProfit || 0)"></p>
                             </div>
-                            <div class="flex justify-between mt-3 pt-2 border-t border-gray-100">
-                                <div><p class="text-[8px] md:text-[10px] text-gray-400 font-semibold uppercase">Omset Bersih - Semua Modal Barang</p></div>
+                            <div class="flex flex-col md:flex-row justify-between mt-3 pt-2 border-t border-gray-100 gap-1 md:gap-0">
+                                <div><p class="text-[9px] md:text-[10px] text-gray-400 font-semibold uppercase">Laba Kotor</p><p class="text-xs font-bold text-yellow-600" x-text="formatRupiah(reportData.grossProfit || 0)"></p></div>
+                                <div class="md:text-right"><p class="text-[9px] md:text-[10px] text-gray-400 font-semibold uppercase">Beban Ops</p><p class="text-xs font-bold text-red-500" x-text="'- ' + formatRupiah(reportData.opex || 0)"></p></div>
                             </div>
                         </div>
                         
@@ -683,7 +689,7 @@
                                 <span class="text-[8px] md:text-[10px] font-bold uppercase tracking-wider">Saldo Awal:</span>
                                 <div class="flex items-center justify-between md:justify-end gap-2 w-full md:w-auto">
                                     <span class="text-[10px] md:text-xs font-bold" x-text="formatRupiah(parseInt(saldoAwalLaci || 0))"></span>
-                                    <button @click="editSaldoAwal()" class="bg-white text-brand-brown hover:bg-gray-100 px-1.5 py-0.5 md:px-2 md:py-1 rounded text-[9px] md:text-[10px] font-bold transition flex items-center gap-1 shadow-sm">
+                                    <button x-show="isSupervisorOrAdmin" @click="editSaldoAwal()" class="bg-white text-brand-brown hover:bg-gray-100 px-1.5 py-0.5 md:px-2 md:py-1 rounded text-[9px] md:text-[10px] font-bold transition flex items-center gap-1 shadow-sm">
                                         <i data-lucide="lock" class="w-2 h-2 md:w-3 md:h-3"></i> Set
                                     </button>
                                 </div>
@@ -707,7 +713,7 @@
 
                     <!-- TABEL BARANG TERJUAL -->
                     <div class="bg-white rounded-xl shadow-sm border p-4 md:p-6 mb-6">
-                        <h2 class="text-lg font-bold mb-4 flex items-center gap-2"><i data-lucide="list-ordered" class="w-5 h-5 text-brand-orange"></i> Rincian Produk Terjual (Omset & Laba) </h2>
+                        <h2 class="text-lg font-bold mb-4 flex items-center gap-2"><i data-lucide="list-ordered" class="w-5 h-5 text-brand-orange"></i> <span x-text="isAdmin ? 'Rincian Produk Terjual (Omset & Laba)' : 'Rincian Produk Terjual (Omset)'"></span></h2>
                         <div class="overflow-x-auto">
                             <table class="w-full text-left border-collapse mt-4 min-w-max">
                                 <thead>
@@ -716,7 +722,7 @@
                                         <th class="p-3">Supplier</th>
                                         <th class="p-3 text-center">Terjual (Qty)</th>
                                         <th class="p-3 text-right">Total Uang Masuk</th>
-                                        <th class="p-3 text-right">Laba / Untung</th>
+                                        <th x-show="isAdmin" class="p-3 text-right">Laba / Untung</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -726,10 +732,10 @@
                                             <td class="p-3 text-sm text-gray-500"><span class="bg-orange-50 text-brand-orange px-2 py-1 rounded text-xs" x-text="item.supplier"></span></td>
                                             <td class="p-3 text-center font-bold text-brand-brown" x-text="item.qtySold"></td>
                                             <td class="p-3 text-right font-medium text-green-600" x-text="formatRupiah(item.totalSales)"></td>
-                                            <td class="p-3 text-right font-bold text-yellow-600" x-text="formatRupiah(item.totalProfit || 0)"></td>
+                                            <td x-show="isAdmin" class="p-3 text-right font-bold text-yellow-600" x-text="formatRupiah(item.totalProfit || 0)"></td>
                                         </tr>
                                     </template>
-                                    <tr x-show="itemReports.length === 0"><td colspan="5" class="p-6 text-center text-gray-400">Belum ada data penjualan tercatat.</td></tr>
+                                    <tr x-show="itemReports.length === 0"><td :colspan="isAdmin ? 5 : 4" class="p-6 text-center text-gray-400">Belum ada data penjualan tercatat.</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -829,7 +835,7 @@
                                             <td class="p-3 text-right">
                                                 <div class="font-bold text-blue-600 mb-2" x-text="formatRupiah(nota.amount)"></div>
                                                 <div class="flex justify-end gap-1">
-                                                    <button @click="deleteVendorNota(nota.id, nota.detailNota)" class="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-[10px] font-bold px-2 py-1 rounded flex items-center gap-1 transition">
+                                                    <button x-show="isSupervisorOrAdmin" @click="deleteVendorNota(nota.id, nota.detailNota)" class="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-[10px] font-bold px-2 py-1 rounded flex items-center gap-1 transition">
                                                         <i data-lucide="trash-2" class="w-3 h-3"></i> Hapus Nota
                                                     </button>
                                                     <button @click="reprintVendorNota(nota.detailNota)" class="bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 text-[10px] font-bold px-2 py-1 rounded flex items-center gap-1 transition">
@@ -855,7 +861,8 @@
                                         <th class="p-3">Waktu Datang</th>
                                         <th class="p-3">Nama Produk / Kue</th>
                                         <th class="p-3 text-center">Jumlah Diterima</th>
-                                        <th class="p-3 text-right">Aksi</th>
+                                        <th class="p-3 text-center">Diinput Oleh</th>
+                                        <th x-show="isSupervisorOrAdmin" class="p-3 text-right">Aksi</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -865,16 +872,16 @@
                                             <td class="p-3 text-sm font-bold text-gray-700" x-text="stok.productName"></td>
                                             <td class="p-3 text-center font-bold text-green-600" x-text="'+ ' + stok.qtyAdded + ' Pcs'"></td>
                                             <td class="p-3 text-center font-bold text-gray-700">
-                                                <span class="bg-gray-200 text-gray-800 px-2 py-1 rounded text-[10px]" x-text="stok.cashierName || 'Sistem'"></span>
+                                                <span class="bg-gray-200 text-gray-800 px-2 py-1 rounded text-[10px]" x-text="stok.cashierName || 'Admin Toko'"></span>
                                             </td>
-                                            <td class="p-3 text-right">
+                                            <td x-show="isSupervisorOrAdmin" class="p-3 text-right">
                                                 <button @click="deleteStockHistory(stok.id)" class="bg-red-50 hover:bg-red-100 text-red-500 hover:text-red-700 border border-red-100 text-[10px] font-bold px-2 py-1 rounded flex items-center justify-end gap-1 ml-auto transition">
                                                     <i data-lucide="trash-2" class="w-3 h-3"></i> Batal Stok
                                                 </button>
                                             </td>
                                         </tr>
                                     </template>
-                                    <tr x-show="!reportData.stockHistory || reportData.stockHistory.length === 0"><td colspan="4" class="p-6 text-center text-gray-400">Tidak ada penerimaan stok pada periode tanggal ini.</td></tr>
+                                    <tr x-show="!reportData.stockHistory || reportData.stockHistory.length === 0"><td :colspan="isSupervisorOrAdmin ? 5 : 4" class="p-6 text-center text-gray-400">Tidak ada penerimaan stok pada periode tanggal ini.</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -887,12 +894,12 @@
                         <h2 class="text-lg font-bold mb-4 flex items-center gap-2"><i data-lucide="wallet" class="w-5 h-5 text-red-500"></i> Rincian Pengeluaran Toko (Operasional)</h2>
                         <div class="overflow-x-auto">
                             <table class="w-full text-left border-collapse mt-4 min-w-max">
-                                <thead><tr class="bg-gray-100 text-gray-600 text-sm border-b"><th class="p-3">Waktu</th><th class="p-3">Kategori</th><th class="p-3">Keterangan & Sumber Dana</th><th class="p-3 text-right">Nominal</th><th class="p-3 text-right">Aksi</th></tr></thead>
+                                <thead><tr class="bg-gray-100 text-gray-600 text-sm border-b"><th class="p-3">Waktu</th><th class="p-3">Kategori</th><th class="p-3">Keterangan & Sumber Dana</th><th class="p-3 text-right">Nominal</th><th x-show="isSupervisorOrAdmin" class="p-3 text-right">Aksi</th></tr></thead>
                                 <tbody>
                                     <template x-for="exp in reportData.expenseHistory" :key="exp.id">
-                                        <tr class="border-b hover:bg-gray-50"><td class="p-3 text-sm text-gray-500" x-text="new Date(exp.createdAt).toLocaleString('id-ID', {day: 'numeric', month: 'short', hour: '2-digit', minute:'2-digit'})"></td><td class="p-3 text-sm font-bold text-gray-700" x-text="exp.category"></td><td class="p-3 text-sm text-gray-600" x-text="exp.description"></td><td class="p-3 text-right font-bold text-red-500" x-text="formatRupiah(exp.amount)"></td><td class="p-3 text-right"><button @click="deleteExpense(exp.id)" class="bg-red-50 hover:bg-red-100 text-red-500 hover:text-red-700 border border-red-100 text-[10px] font-bold px-2 py-1 rounded flex items-center justify-end gap-1 ml-auto transition"><i data-lucide="trash-2" class="w-3 h-3"></i> Hapus</button></td></tr>
+                                        <tr class="border-b hover:bg-gray-50"><td class="p-3 text-sm text-gray-500" x-text="new Date(exp.createdAt).toLocaleString('id-ID', {day: 'numeric', month: 'short', hour: '2-digit', minute:'2-digit'})"></td><td class="p-3 text-sm font-bold text-gray-700" x-text="exp.category"></td><td class="p-3 text-sm text-gray-600" x-text="exp.description"></td><td class="p-3 text-right font-bold text-red-500" x-text="formatRupiah(exp.amount)"></td><td x-show="isSupervisorOrAdmin" class="p-3 text-right"><button @click="deleteExpense(exp.id)" class="bg-red-50 hover:bg-red-100 text-red-500 hover:text-red-700 border border-red-100 text-[10px] font-bold px-2 py-1 rounded flex items-center justify-end gap-1 ml-auto transition"><i data-lucide="trash-2" class="w-3 h-3"></i> Hapus</button></td></tr>
                                     </template>
-                                    <tr x-show="!reportData.expenseHistory || reportData.expenseHistory.length === 0"><td colspan="5" class="p-6 text-center text-gray-400">Belum ada pengeluaran operasional tercatat.</td></tr>
+                                    <tr x-show="!reportData.expenseHistory || reportData.expenseHistory.length === 0"><td :colspan="isSupervisorOrAdmin ? 5 : 4" class="p-6 text-center text-gray-400">Belum ada pengeluaran operasional tercatat.</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -902,8 +909,8 @@
             </div>
         </main>
 
-        <!-- TAB RIWAYAT AKTIVITAS (AUDIT LOG) -->
-        <main x-show="currentTab === 'riwayat'" class="flex-1 flex flex-col bg-gray-50 overflow-hidden" style="display: none;">
+        <!-- TAB RIWAYAT AKTIVITAS (AUDIT LOG - KHUSUS PEMILIK) -->
+        <main x-show="currentTab === 'riwayat' && isAdmin" class="flex-1 flex flex-col bg-gray-50 overflow-hidden" style="display: none;">
             <header class="flex-shrink-0 h-16 bg-white border-b flex items-center justify-between px-4 md:px-6">
                 <div>
                     <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2"><i data-lucide="shield-alert" class="text-orange-500"></i> Riwayat Penghapusan (CCTV)</h1>
@@ -932,9 +939,9 @@
                                             <span class="bg-gray-200 text-gray-800 px-2 py-1 rounded text-xs" x-text="log.cashierName"></span>
                                         </td>
                                         <td class="p-3">
-                                            <span :class="log.action === 'HAPUS_STRUK' ? 'bg-red-100 text-red-700' : (log.action === 'BATAL_STOK' ? 'bg-orange-100 text-orange-700' : (log.action === 'KOREKSI_STOK_MINUS' ? 'bg-amber-100 text-amber-700' : 'bg-purple-100 text-purple-700'))" 
+                                            <span :class="log.action.includes('HAPUS') || log.action.includes('BATAL') ? 'bg-red-100 text-red-700' : (log.action.includes('STOK') ? 'bg-amber-100 text-amber-700' : (log.action === 'LUNAS_PIUTANG' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'))" 
                                                   class="px-2 py-1 rounded text-xs font-bold" 
-                                                  x-text="log.action.replace('_', ' ')"></span>
+                                                  x-text="log.action.replaceAll('_', ' ')"></span>
                                         </td>
                                         <td class="p-3 text-sm text-gray-600" x-text="log.description"></td>
                                     </tr>
@@ -947,8 +954,8 @@
             </div>
         </main>
 
-        <!-- TAB PENGATURAN -->
-        <main x-show="currentTab === 'pengaturan'" class="flex-1 flex flex-col bg-gray-50 overflow-hidden" style="display: none;">
+        <!-- TAB PENGATURAN (KHUSUS PEMILIK) -->
+        <main x-show="currentTab === 'pengaturan' && isAdmin" class="flex-1 flex flex-col bg-gray-50 overflow-hidden" style="display: none;">
             <header class="flex-shrink-0 h-16 bg-white border-b flex items-center px-4 md:px-6"><h1 class="text-xl font-bold text-gray-800">Pengaturan Toko</h1></header>
             <div class="flex-1 p-4 md:p-6 overflow-y-auto pb-24 grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
                 <div class="bg-white rounded-xl shadow-sm border p-6 w-full">
@@ -961,16 +968,35 @@
                     </div>
                 </div>
                 <div class="bg-white rounded-xl shadow-sm border p-6 w-full">
-                    <h2 class="text-lg font-bold text-gray-800 mb-2 flex items-center gap-2"><i data-lucide="users" class="text-purple-600"></i> Tim Kasir</h2>
-                    <p class="text-sm text-gray-500 mb-6">Daftarkan nama Yunda, Rizka, dll beserta PIN login.</p>
+                    <h2 class="text-lg font-bold text-gray-800 mb-2 flex items-center gap-2"><i data-lucide="users" class="text-purple-600"></i> Tim Kasir & Supervisor</h2>
+                    <p class="text-sm text-gray-500 mb-6">Atur akun pegawai (Kasir biasa atau Supervisor). Supervisor tetap tidak bisa melihat Laba, CCTV, maupun Pengaturan.</p>
                     <div class="space-y-3 mb-6">
                         <template x-for="c in cashiersList" :key="c.id">
-                            <div class="flex items-center justify-between p-3 border rounded-lg bg-gray-50"><div class="font-bold text-gray-700 flex items-center gap-2"><div class="w-8 h-8 rounded-full bg-purple-200 text-purple-700 flex items-center justify-center text-xs" x-text="c.name.substring(0,1)"></div> <span x-text="c.name"></span></div><button @click="deleteCashier(c.id, c.name)" class="text-red-400 hover:text-red-600 p-2"><i data-lucide="trash-2" class="w-5 h-5"></i></button></div>
+                            <div class="flex items-center justify-between p-3 border rounded-lg bg-gray-50 gap-2">
+                                <div class="font-bold text-gray-700 flex items-center gap-2 min-w-0">
+                                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs flex-shrink-0" :class="c.role === 'supervisor' ? 'bg-blue-100 text-blue-700' : 'bg-purple-200 text-purple-700'" x-text="c.name.substring(0,1)"></div>
+                                    <div class="truncate">
+                                        <span x-text="c.name"></span>
+                                        <span class="ml-1.5 text-[10px] px-2 py-0.5 rounded-full uppercase" :class="c.role === 'supervisor' ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-600'" x-text="c.role === 'supervisor' ? 'Supervisor' : 'Kasir'"></span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-1 flex-shrink-0">
+                                    <button @click="toggleCashierRole(c)" class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border transition" :class="c.role === 'supervisor' ? 'bg-white text-gray-600 border-gray-300 hover:bg-gray-100' : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'" x-text="c.role === 'supervisor' ? 'Turunkan ke Kasir' : 'Jadikan Supervisor'"></button>
+                                    <button @click="deleteCashier(c.id, c.name)" class="text-red-400 hover:text-red-600 p-2"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                </div>
+                            </div>
                         </template>
                     </div>
                     <div class="bg-purple-50 p-4 rounded-xl border border-purple-100">
-                        <label class="block text-sm font-semibold text-gray-700 mb-1">Tambah Kasir Baru</label>
-                        <div class="flex gap-2 mb-3"><input type="text" x-model="newCashierName" placeholder="Nama" class="w-full p-2 border rounded-lg outline-none"><input type="number" x-model="newCashierPin" placeholder="PIN" class="w-full p-2 border rounded-lg outline-none"></div>
+                        <label class="block text-sm font-semibold text-gray-700 mb-2">Tambah Pegawai Baru</label>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-2 mb-3">
+                            <input type="text" x-model="newCashierName" placeholder="Nama" class="w-full p-2 border rounded-lg outline-none bg-white">
+                            <input type="number" x-model="newCashierPin" placeholder="PIN" class="w-full p-2 border rounded-lg outline-none bg-white">
+                            <select x-model="newCashierRole" class="w-full p-2 border rounded-lg outline-none bg-white font-semibold text-sm text-gray-700">
+                                <option value="kasir">Kasir</option>
+                                <option value="supervisor">Supervisor</option>
+                            </select>
+                        </div>
                         <button @click="addCashier()" class="w-full bg-purple-600 text-white font-bold py-2 rounded-lg hover:bg-purple-700">Daftarkan</button>
                     </div>
                 </div>
@@ -986,6 +1012,8 @@
             <!-- IKON TAMBAHAN: MASTER PRODUK -->
             <button @click="currentTab = 'produk'" :class="currentTab === 'produk' ? 'text-brand-orange' : 'text-gray-400'" class="flex flex-col items-center p-2 rounded-lg flex-1 min-w-[50px]"><i data-lucide="package" class="w-5 h-5"></i><span class="text-[9px] mt-1 font-semibold">Produk</span></button>
             <button @click="currentTab = 'laporan'; fetchReport();" :class="currentTab === 'laporan' ? 'text-brand-brown' : 'text-gray-400'" class="flex flex-col items-center p-2 rounded-lg flex-1 min-w-[50px]"><i data-lucide="bar-chart-3" class="w-5 h-5"></i><span class="text-[9px] mt-1 font-semibold">Laporan</span></button>
+            <button x-show="isAdmin" @click="currentTab = 'riwayat'; fetchAuditLogs();" :class="currentTab === 'riwayat' ? 'text-orange-600' : 'text-gray-400'" class="flex flex-col items-center p-2 rounded-lg flex-1 min-w-[50px]"><i data-lucide="shield-alert" class="w-5 h-5"></i><span class="text-[9px] mt-1 font-semibold">CCTV</span></button>
+            <button x-show="isAdmin" @click="currentTab = 'pengaturan'; fetchCashiers();" :class="currentTab === 'pengaturan' ? 'text-brand-brown' : 'text-gray-400'" class="flex flex-col items-center p-2 rounded-lg flex-1 min-w-[50px]"><i data-lucide="settings" class="w-5 h-5"></i><span class="text-[9px] mt-1 font-semibold">Atur</span></button>
         </nav>
 
         <!-- JENDELA TAMBAH PRODUK BARU -->
@@ -1146,8 +1174,8 @@
                                 <span class="font-bold text-gray-600">Total Transaksi</span>
                                 <span class="text-2xl font-extrabold text-brand-orange" x-text="formatRupiah(selectedTx.total)"></span>
                             </div>
-                            <div class="grid grid-cols-2 gap-3">
-                                <button @click="deleteTransaction(selectedTx.invoice); showDetailModal = false" class="bg-red-50 text-red-600 hover:bg-red-100 py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm border border-red-100">
+                            <div class="grid gap-3" :class="isSupervisorOrAdmin ? 'grid-cols-2' : 'grid-cols-1'">
+                                <button x-show="isSupervisorOrAdmin" @click="deleteTransaction(selectedTx.invoice); showDetailModal = false" class="bg-red-50 text-red-600 hover:bg-red-100 py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm border border-red-100">
                                     <i data-lucide="trash-2" class="w-4 h-4"></i> Batal / Hapus
                                 </button>
                                 <button @click="reprintTransaction(selectedTx)" class="bg-brand-brown text-white hover:bg-orange-800 py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition shadow-md">
@@ -1299,9 +1327,7 @@
             </div>
         </div>
 
-    </div>
-
-<!-- JENDELA PENYESUAIAN STOK (KOREKSI) -->
+        <!-- JENDELA PENYESUAIAN STOK (KOREKSI) -->
         <div x-show="showEditStockModal" class="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center px-4 no-print" style="display: none;">
             <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl flex flex-col overflow-hidden" @click.away="closeEditStock()">
                 <div class="bg-brand-brown p-4 text-white flex justify-between items-center">
