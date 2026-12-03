@@ -23,11 +23,14 @@ function normalizeExpDesc(desc) {
   return (desc || '').replace(/^\[(Tunai|Transfer)\]\s*/i, '').trim().toLowerCase();
 }
 
-// Helper: Cek apakah PIN milik Pemilik/Admin
-async function isAdminPin(pin) {
+// Helper: Cek PIN Pemilik/Admin sekaligus kenali nama pemiliknya
+async function getAdminByPin(pin) {
+  if (pin === '1919') return { name: 'Zie', role: 'admin' };
+  if (pin === '0606') return { name: 'Sari', role: 'admin' };
   const pinSetting = await prisma.setting.findUnique({ where: { name: 'admin_pin' } });
   const validPin = pinSetting ? pinSetting.value : '030388';
-  return pin === validPin || pin === '0606' || pin === '1919';
+  if (pin === validPin) return { name: 'Admin Toko', role: 'admin' };
+  return null;
 }
 
 // ==========================================
@@ -38,8 +41,9 @@ app.post('/api/login', async (req, res) => {
   if (!pin) return res.json({ success: false });
   const pinStr = String(pin).trim();
   try {
-    if (await isAdminPin(pinStr)) {
-      return res.json({ success: true, data: { name: 'Admin Toko', role: 'admin' } });
+    const admin = await getAdminByPin(pinStr);
+    if (admin) {
+      return res.json({ success: true, data: admin });
     }
     const cashier = await prisma.cashier.findUnique({ where: { pin: pinStr } });
     if (cashier) {
@@ -56,8 +60,9 @@ app.post('/api/settings/verify-pin', async (req, res) => {
   if (!pin) return res.json({ success: false });
   const pinStr = String(pin).trim();
   try {
-    if (await isAdminPin(pinStr)) {
-      return res.json({ success: true, role: 'admin', name: 'Admin Toko' });
+    const admin = await getAdminByPin(pinStr);
+    if (admin) {
+      return res.json({ success: true, role: admin.role, name: admin.name });
     }
     if (allowSupervisor) {
       const cashier = await prisma.cashier.findUnique({ where: { pin: pinStr } });
