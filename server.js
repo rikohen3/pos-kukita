@@ -646,11 +646,12 @@ app.post('/api/restock', async (req, res) => {
 });
 
 app.post('/api/expenses', async (req, res) => {
-  const { category, description, amount, paymentMethod, forceDuplicate } = req.body;
+  const { category, description, amount, paymentMethod, cashierName, forceDuplicate } = req.body;
   const parsedAmount = parseInt(amount);
   if (isNaN(parsedAmount) || parsedAmount <= 0) {
     return res.status(400).json({ success: false, message: 'Nominal tidak valid' });
   }
+  const actor = cashierName || 'Admin Toko';
   const finalDesc = paymentMethod === 'Transfer' ? `[Transfer] ${description}` : `[Tunai] ${description}`;
 
   try {
@@ -680,9 +681,26 @@ app.post('/api/expenses', async (req, res) => {
       }
     }
 
-    const created = await prisma.expense.create({
-      data: { category, description: finalDesc, amount: parsedAmount }
+    const created = await prisma.$transaction(async (tx) => {
+      const exp = await tx.expense.create({
+        data: { category, description: finalDesc, amount: parsedAmount }
+      });
+
+      // Catat otomatis ke Riwayat Aktivitas (CCTV) setiap kali ada input manual Pembayaran Vendor
+      if (category === 'Pembayaran Vendor (Kue / Stok)') {
+        const dupTag = forceDuplicate ? ' [Lanjut Meski Terdeteksi Mirip]' : '';
+        await tx.auditLog.create({
+          data: {
+            action: 'BAYAR_VENDOR_MANUAL',
+            description: `Input manual Pembayaran Vendor: ${finalDesc} senilai Rp ${parsedAmount}${dupTag}`,
+            cashierName: actor
+          }
+        });
+      }
+
+      return exp;
     });
+
     res.json({ success: true, data: created });
   } catch (error) { res.status(500).json({ success: false }); }
 });

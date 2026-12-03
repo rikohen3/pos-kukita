@@ -596,9 +596,7 @@
                                 <option value="Biaya Operasional (Listrik, WiFi)">Biaya Operasional (Listrik, WiFi)</option>
                                 <option value="Biaya Gaji Karyawan">Biaya Gaji Karyawan</option>
                                 <option value="Lain-lain">Lain-lain</option>
-                                <template x-if="isSupervisorOrAdmin">
-                                    <option value="Pembayaran Vendor (Kue / Stok)">Pembayaran Vendor (Kue / Stok)</option>
-                                </template>
+                                <option value="Pembayaran Vendor (Kue / Stok)">Pembayaran Vendor (Kue / Stok)</option>
                             </select>
                         </div>
                         <div class="md:col-span-2"><label class="block text-sm font-semibold text-gray-700 mb-2">Keterangan</label><input type="text" x-model="expDesc" placeholder="Cth: Ongkir Mba Lisna, Beli kresek, WiFi" class="w-full p-2 border rounded-lg outline-none focus:ring-2 focus:ring-brand-brown"></div>
@@ -939,7 +937,7 @@
                                             <span class="bg-gray-200 text-gray-800 px-2 py-1 rounded text-xs" x-text="log.cashierName"></span>
                                         </td>
                                         <td class="p-3">
-                                            <span :class="log.action.includes('HAPUS') || log.action.includes('BATAL') ? 'bg-red-100 text-red-700' : (log.action.includes('STOK') ? 'bg-amber-100 text-amber-700' : (log.action === 'LUNAS_PIUTANG' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'))" 
+                                            <span :class="log.action.includes('HAPUS') || log.action.includes('BATAL') ? 'bg-red-100 text-red-700' : (log.action === 'BAYAR_VENDOR_MANUAL' ? 'bg-purple-100 text-purple-700' : (log.action.includes('STOK') ? 'bg-amber-100 text-amber-700' : (log.action === 'LUNAS_PIUTANG' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700')))" 
                                                   class="px-2 py-1 rounded text-xs font-bold" 
                                                   x-text="log.action.replaceAll('_', ' ')"></span>
                                         </td>

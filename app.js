@@ -1017,11 +1017,8 @@ function posApp() {
             if (!this.expDesc || !this.expAmount) return alert('Isi keterangan & nominal beban');
 
             if (this.expCat === 'Pembayaran Vendor (Kue / Stok)') {
-                if (!this.isSupervisorOrAdmin) {
-                    return alert('❌ Kategori Pembayaran Vendor hanya boleh diinput lewat menu Terima Barang (atau oleh Supervisor/Pemilik untuk sisa utang lama).');
-                }
                 if (!forceDuplicate) {
-                    if (!confirm('⚠️ STOP!\n\nApakah ini pembayaran untuk kue yang baru datang (stok masuk) hari ini?\n\n- JIKA YA: Klik BATAL (Cancel) dan gunakan menu Terima Barang.\n- JIKA BUKAN (Hanya bayar sisa utang lama): Klik OK untuk lanjut mencatat.')) return;
+                    if (!confirm('⚠️ STOP!\n\nApakah ini pembayaran untuk kue yang baru datang (stok masuk) hari ini?\n\n- JIKA YA: Klik BATAL (Cancel) dan gunakan menu Terima Barang.\n- JIKA BUKAN (Hanya bayar sisa utang lama): Klik OK untuk lanjut mencatat (otomatis tercatat di CCTV Pemilik).')) return;
                 }
             }
 
@@ -1056,6 +1053,7 @@ function posApp() {
                     this.expDesc = '';
                     this.expAmount = '';
                     this.fetchReport();
+                    this.fetchAuditLogs();
                 } else {
                     alert('❌ Gagal menyimpan pengeluaran: ' + (result.message || 'Error server'));
                 }
