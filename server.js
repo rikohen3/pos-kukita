@@ -27,7 +27,7 @@ function normalizeExpDesc(desc) {
 async function isAdminPin(pin) {
   const pinSetting = await prisma.setting.findUnique({ where: { name: 'admin_pin' } });
   const validPin = pinSetting ? pinSetting.value : '030388';
-  return pin === validPin || pin === '100515' || pin === '1919';
+  return pin === validPin || pin === '0606' || pin === '1919';
 }
 
 // ==========================================
